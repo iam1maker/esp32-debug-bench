@@ -407,10 +407,10 @@
     <section class="view" id="view-identify">
       <div class="kicker">认识你的芯片</div>
       <h1>设备识别</h1>
-      <p class="dek">读取芯片系列、封装、版本、MAC、Flash 容量与特性。ROM 直连由 Rust 协议引擎（proto.rs）解析；更稳妥的一键识别用 esptool 命令（点复制后在终端跑）。</p>
+      <p class="dek">读取芯片系列、封装、版本、MAC、Flash 容量与特性。一键识别用下面的 esptool 命令（口令由 Rust 生成，点复制后在终端跑）；ROM 直连协议引擎（proto.rs）已过自检，尚未接到本页按钮。</p>
       <div class="notice warn">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
-        <div><b>ROM 直连识别标注为「需上板实测」</b>本机当前未插设备，故 ROM 握手路径未在真机验证；协议层已过单元测试。上板前推荐用下方 esptool 命令（权威、稳）。</div>
+        <div><b>ROM 直连识别尚未接线到本界面</b>本页只生成 esptool 命令；协议引擎（proto.rs）已过自检与单元测试，实机识别请用下方命令。串口日志台与复位按钮已在 ESP32-C3 + ESP32-S3 实机验证。</div>
       </div>
 
       <h2>一键识别（esptool，复制即用）</h2>

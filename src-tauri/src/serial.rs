@@ -126,7 +126,29 @@ impl SerialState {
     }
 }
 
-/// 取出完整行（按 \n 切分，去 \r，空行丢弃），剩余半行留在 acc 里。
+/// 去掉 ANSI 转义序列（ESP-IDF 彩色日志里的 `\x1b[0;31m` 等），只留可读文本。
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                // CSI：参数字节 0x30..=0x3F，中间字节 0x20..=0x2F，终止字节 0x40..=0x7E
+                for c2 in chars.by_ref() {
+                    if ('\u{40}'..='\u{7e}').contains(&c2) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// 取出完整行（按 \n 切分，去 \r，去 ANSI 颜色码，空行丢弃），剩余半行留在 acc 里。
 fn drain_lines(acc: &mut Vec<u8>) -> Vec<String> {
     let mut out = Vec::new();
     while let Some(pos) = acc.iter().position(|&b| b == b'\n') {
@@ -135,7 +157,7 @@ fn drain_lines(acc: &mut Vec<u8>) -> Vec<String> {
         if line.last() == Some(&b'\r') {
             line.pop();
         }
-        let s = String::from_utf8_lossy(&line).into_owned();
+        let s = strip_ansi(&String::from_utf8_lossy(&line));
         if !s.is_empty() {
             out.push(s);
         }
@@ -268,7 +290,9 @@ pub fn set_signals(state: &SerialState, dtr: bool, rts: bool) -> Result<(), Stri
     Ok(())
 }
 
-/// 复位序列（与原 Web Serial 面板一致）：DTR=false + RTS=true → 100ms → DTR=true + RTS=false。
+/// 复位序列（实机 ESP32-C3 验证）：
+///   DTR=false + RTS=false → 150ms → RTS=true（EN 拉低）→ 100ms → RTS=false（EN 释放，正常启动）
+/// 全程保持 DTR=false，让 GPIO9(BOOT) 为高，避免复位后落进 ROM 下载模式（那样串口不会打印启动日志）。
 pub fn reset(state: &SerialState) -> Result<(), String> {
     let port_arc = {
         let guard = state.lock();
@@ -282,14 +306,18 @@ pub fn reset(state: &SerialState) -> Result<(), String> {
         let mut p = port_arc.lock().map_err(|_| "串口句柄锁失败".to_string())?;
         p.write_data_terminal_ready(false)
             .map_err(|e| format!("设置 DTR 失败: {e}"))?;
+        p.write_request_to_send(false)
+            .map_err(|e| format!("设置 RTS 失败: {e}"))?;
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    {
+        let mut p = port_arc.lock().map_err(|_| "串口句柄锁失败".to_string())?;
         p.write_request_to_send(true)
             .map_err(|e| format!("设置 RTS 失败: {e}"))?;
     }
     std::thread::sleep(Duration::from_millis(100));
     {
         let mut p = port_arc.lock().map_err(|_| "串口句柄锁失败".to_string())?;
-        p.write_data_terminal_ready(true)
-            .map_err(|e| format!("设置 DTR 失败: {e}"))?;
         p.write_request_to_send(false)
             .map_err(|e| format!("设置 RTS 失败: {e}"))?;
     }
@@ -317,6 +345,24 @@ mod tests {
         let lines = drain_lines(&mut acc);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn drain_lines_strips_ansi_color() {
+        // 实机 ESP32-C3 启动日志里的颜色码
+        let mut acc = b"\x1b[0;31mE (356) i2c: i2c_driver_delete(438): i2c driver install error\x1b[0m\r\n".to_vec();
+        let lines = drain_lines(&mut acc);
+        assert_eq!(
+            lines,
+            vec!["E (356) i2c: i2c_driver_delete(438): i2c driver install error".to_string()]
+        );
+        assert!(acc.is_empty());
+    }
+
+    #[test]
+    fn strip_ansi_keeps_plain_text() {
+        assert_eq!(strip_ansi("ESP-ROM:esp32c3-api1-20210207"), "ESP-ROM:esp32c3-api1-20210207");
+        assert_eq!(strip_ansi("\x1b[1;32mOK\x1b[0m"), "OK");
     }
 
     fn pi(path: &str, kind: &str) -> PortInfo {

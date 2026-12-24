@@ -104,11 +104,19 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - **Pin / feature / strapping values** are Espressif documentation values (ESP-Prog pinout, built-in JTAG configuration guide, USB-Serial-JTAG peripheral docs), not measured locally.
 - **Partition table format** (32-byte entries, magic `0x50AA`) and the label terminator (`0x00` or `0xFF`) follow ESP-IDF `gen_esp32part.py`.
 
+## Hardware validation
+
+- **ESP32-S3** (QFN56 rev v0.2, 16 MB flash) over the built-in USB-Serial-JTAG (`/dev/cu.usbmodem31201`, VID:PID `303A:1001`): `esptool` matches the reference table in this README (crystal 40 MHz, MAC `8c:45:98:1f:40:e0`).
+- **ESP32-C3** (QFN32 rev v0.4, 4 MB embedded flash; seen on a 天问 ESP32C3-PRO board through a WCH CH340 bridge at `/dev/cu.wchusbserial3120`): connecting in the app and pressing **复位设备** emits the real ROM banner — `ESP-ROM:esp32c3-api1-20210207`, `rst:0x1 (POWERON),boot:0xc (SPI_FAST_FLASH_BOOT)`, `entry 0x403cc710` — followed by ESP-IDF log lines.
+- **Reset sequence** used by `serial.rs::reset` (verified on the C3 board): `DTR=false, RTS=false` → 150 ms → `RTS=true` → 100 ms → `RTS=false`, keeping DTR low so GPIO9 (BOOT) stays high. The classic esptool-style toggle that ends with `DTR=true` leaves the chip in ROM download mode and the serial port prints nothing.
+- ANSI colour codes from ESP-IDF (`\x1b[0;31m … \x1b[0m`) are stripped in the serial reader before lines reach the log console.
+- Not verified on hardware: ROM-direct identify / raw flash read-write through the app (protocol layer is unit-tested only).
+
 ## Known limitations
 
 - The ROM-direct identify / flash read-write protocol layer is unit-tested and exposed as Tauri commands, but the UI only exercises partition parsing; the full flashing path should go through esptool / PlatformIO / idf.py. Flash writing (block-by-block ROM protocol) is not implemented in the UI.
 - The desktop app does not drive modules wired to the ESP32's own buses (I2C / I2S / …); peripheral debugging means parsing the serial log and generating self-test snippets, not reading sensors from the app.
-- The esptool commands use `chip_id` / `flash_id` / `read_mac` spelling (esptool v4). esptool v5 renamed them to `chip-id` / `flash-id` / `read-mac`; adjust if your esptool is v5+.
+- The esptool commands use `chip_id` / `flash_id` / `read_mac` spelling; these aliases still run on esptool v5.7 (verified) alongside the new hyphenated names (`chip-id` / `flash-id` / `read-mac`).
 - Screens ≤ 820 px turn the sidebar into a horizontal scroller; the workbench targets desktop use.
 
 ## License
