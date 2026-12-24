@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ESP32 多系列调试台</title>
+<style>
+  :root {
+    --bg: #0b0b10; --panel: #16161c; --card: #1e1e23; --card2: #232328;
+    --fg: #f8fafc; --muted: #94a3b8; --dim: #8892a4;
+    --border: #2a2a33; --border2: #38384a;
+    --accent: #3b82f6; --accent-soft: rgba(59,130,246,.16);
+    --ok: #22c55e; --warn: #f59e0b; --err: #ef4444; --info: #38bdf8;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --r: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--sans);
+    font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 56px 1fr; height: 100vh; }
+  /* 顶栏 */
+  header {
+    grid-column: 1 / 3; display: flex; align-items: center; gap: 14px;
+    padding: 0 18px; background: linear-gradient(180deg, #14141a, #101016);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 650; letter-spacing: .2px; }
+  .brand .logo {
+    width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--accent-soft); border: 1px solid var(--border2);
+  }
+  .brand .logo svg { width: 18px; height: 18px; stroke: var(--accent); }
+  .brand small { display: block; font-size: 11px; color: var(--dim); font-weight: 400; letter-spacing: .3px; }
+  .spacer { flex: 1; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px;
+    border-radius: 999px; font-size: 12px; border: 1px solid var(--border2);
+    background: transparent; color: var(--muted); font-family: var(--mono);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.demo { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+  .btn {
+    font-family: var(--sans); font-size: 13px; cursor: pointer; user-select: none;
+    padding: 8px 15px; border-radius: 8px; border: 1px solid var(--border2);
+    background: var(--card); color: var(--fg); transition: all .16s ease;
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--card2); border-color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #2f6fe0; }
+  .btn.ghost { background: transparent; }
+  .btn.sm { padding: 6px 11px; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.danger { color: var(--err); border-color: rgba(239,68,68,.5); }
+  .btn.danger:hover { background: rgba(239,68,68,.12); border-color: var(--err); }
+  .demobar { padding: 7px 16px; font-size: 11.5px; letter-spacing: .3px; color: var(--warn); background: rgba(245,158,11,.1); border-bottom: 1px solid var(--border); font-family: var(--mono); }
+  /* 侧栏 */
+  nav {
+    background: var(--panel); border-right: 1px solid var(--border);
+    padding: 14px 10px; overflow-y: auto;
+  }
+  .nav-group { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 16px 10px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 11px; padding: 9px 12px; margin: 2px 0;
+    border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13.5px;
+    transition: all .14s ease; border: 1px solid transparent;
+  }
+  .nav-item:hover { background: var(--card); color: var(--fg); }
+  .nav-item.active { background: var(--accent-soft); color: var(--fg); border-color: var(--border2); }
+  .nav-item.active svg { stroke: var(--accent); }
+  .nav-item svg { width: 17px; height: 17px; stroke: var(--dim); flex-shrink: 0; }
+  .nav-item .badge { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--dim); }
+  /* 主区 */
+  main { overflow-y: auto; padding: 26px 30px 60px; }
+  .view { display: none; width: 100%; max-width: 1760px; margin-inline: auto; }
+  .view.active { display: block; animation: fade .22s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 1.5px; color: #6aa9ff; text-transform: uppercase; margin-bottom: 8px; }
+  h1 { font-size: 25px; margin: 0 0 6px; letter-spacing: -.2px; font-weight: 680; }
+  h2 { font-size: 17px; margin: 30px 0 12px; font-weight: 640; letter-spacing: -.1px; }
+  .dek { color: var(--muted); max-width: 720px; margin: 0 0 22px; font-size: 14.5px; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+  /* stat 卡 */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 20px 0; }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--r);
+    padding: 16px 18px;
+  }
+  .stat .k { font-size: 11.5px; color: var(--muted); letter-spacing: .3px; display: flex; align-items: center; gap: 6px; }
+  .stat .v { font-family: var(--mono); font-size: 27px; font-weight: 620; margin-top: 6px; letter-spacing: -.5px; }
+  .stat .v small { font-size: 14px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+  .stat .sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  /* 卡片 */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 18px 20px; margin: 14px 0; }
+  .card h3 { margin: 0 0 12px; font-size: 14.5px; font-weight: 620; display: flex; align-items: center; gap: 9px; }
+  .card h3 svg { width: 16px; height: 16px; stroke: var(--accent); }
+  /* 表格 */
+  .tscroll { overflow-x: auto; margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 13px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 560; font-size: 11.5px; letter-spacing: .4px; text-transform: uppercase; background: var(--panel); position: sticky; top: 0; }
+  td.mono, .mono { font-family: var(--mono); }
+  tr:hover td { background: rgba(255,255,255,.02); }
+  .col-hi { background: var(--accent-soft); }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 6px; font-family: var(--mono); font-size: 11px; border: 1px solid var(--border2); }
+  .tag.ok { color: var(--ok); border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.1); }
+  .tag.warn { color: var(--warn); border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.1); }
+  .tag.err { color: var(--err); border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.1); }
+  .tag.info { color: var(--info); border-color: rgba(56,189,248,.35); background: rgba(56,189,248,.1); }
+  /* 命令框 */
+  .cmd {
+    background: #0d0d12; border: 1px solid var(--border); border-radius: 8px;
+    font-family: var(--mono); font-size: 12.5px; padding: 12px 14px; margin: 8px 0;
+    color: #d1e0f5; position: relative; overflow-x: auto; line-height: 1.7;
+  }
+  .cmd .prompt { color: var(--ok); user-select: none; }
+  .cmd .copy {
+    position: absolute; top: 8px; right: 8px; font-size: 11px; cursor: pointer;
+    color: var(--muted); border: 1px solid var(--border2); border-radius: 6px; padding: 3px 9px;
+    background: var(--card); font-family: var(--sans);
+  }
+  .cmd .copy:hover { color: var(--accent); border-color: var(--accent); }
+  /* 日志台 */
+  .logwrap { display: flex; flex-direction: column; height: calc(100vh - 300px); min-height: 430px; background: #0a0a0e; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
+  .logbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .logbar .grow { flex: 1; }
+  .chipf { display: flex; gap: 5px; }
+  .lv { font-family: var(--mono); font-size: 11px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; color: var(--dim); background: transparent; transition: all .15s ease; }
+  .lv.on { color: #0b0b10; font-weight: 700; }
+  .lv[data-l="E"].on { background: var(--err); border-color: var(--err); }
+  .lv[data-l="W"].on { background: var(--warn); border-color: var(--warn); }
+  .lv[data-l="I"].on { background: var(--info); border-color: var(--info); }
+  .lv[data-l="D"].on { background: var(--ok); border-color: var(--ok); }
+  .logbody { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.75; }
+  .logline { display: flex; gap: 10px; white-space: pre-wrap; word-break: break-word; }
+  .logline .ts { color: var(--muted); flex-shrink: 0; }
+  .logline .lvn { flex-shrink: 0; width: 15px; text-align: center; font-weight: 700; }
+  .logline.E .lvn, .logline.E .msg { color: var(--err); }
+  .logline.W .lvn, .logline.W .msg { color: var(--warn); }
+  .logline.I .lvn { color: var(--info); }
+  .logline.D .lvn, .logline.D .msg { color: var(--dim); }
+  .logline .msg { color: #cdd6e4; }
+  .logline mark { background: rgba(59,130,246,.3); color: #fff; border-radius: 2px; }
+  .sendrow { display: flex; gap: 9px; padding: 11px 14px; border-top: 1px solid var(--border); }
+  input, textarea, select {
+    background: var(--panel); border: 1px solid var(--border2); color: var(--fg);
+    border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12.5px; width: 100%;
+  }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+  input::placeholder { color: var(--dim); }
+  label.fld { display: block; font-size: 11.5px; color: var(--muted); margin: 12px 0 5px; letter-spacing: .3px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 160px; }
+  /* 芯片参考卡 */
+  .chipgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .chipcard { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 18px; }
+  .chipcard.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .chipcard .cn { font-size: 16px; font-weight: 650; display: flex; align-items: center; gap: 9px; }
+  .chipcard .cid { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+  .chipcard ul { list-style: none; padding: 0; margin: 12px 0 0; }
+  .chipcard li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 12.5px; border-bottom: 1px dashed var(--border); }
+  .chipcard li:last-child { border: none; }
+  .chipcard li span:first-child { color: var(--muted); }
+  .chipcard li span:last-child { font-family: var(--mono); text-align: right; }
+  /* 引脚对照 */
+  .pin { font-family: var(--mono); font-size: 12px; padding: 3px 8px; border-radius: 5px; background: var(--panel); border: 1px solid var(--border2); }
+  /* 空态/提示 */
+  .notice { display: flex; gap: 12px; padding: 15px 17px; border-radius: var(--r); border: 1px solid var(--border2); background: var(--card); margin: 14px 0; }
+  .notice .ic { width: 22px; height: 22px; flex-shrink: 0; }
+  .notice.warn { border-color: rgba(245,158,11,.4); background: rgba(245,158,11,.07); }
+  .notice.warn svg { stroke: var(--warn); }
+  .notice.info { border-color: rgba(56,189,248,.35); background: rgba(56,189,248,.06); }
+  .notice.info svg { stroke: var(--info); }
+  .notice.ok { border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.06); }
+  .notice.ok svg { stroke: var(--ok); }
+  .notice b { display: block; margin-bottom: 2px; }
+  /* 步骤链 */
+  .steps { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+  .step { display: flex; gap: 13px; align-items: flex-start; padding: 11px 0; }
+  .step .n { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-family: var(--mono); font-size: 12px; flex-shrink: 0; border: 1px solid var(--border2); }
+  .step .txt b { display: block; font-size: 13.5px; }
+  .step .txt .muted { font-size: 12.5px; }
+  /* 页脚 */
+  .foot { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .foot a { color: var(--muted); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 6px; border: 2px solid var(--bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
+  /* 面包板 */
+  .bbwrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 18px 20px; margin: 14px 0; }
+  .bbhint { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 10px; min-height: 18px; }
+  .bbhint b { color: var(--accent); }
+  #bbHost svg { width: 100%; max-width: 430px; height: auto; display: block; }
+  .bbh { fill: #0c0c11; stroke: var(--border2); stroke-width: 1; cursor: pointer; transition: fill .12s, stroke .12s; }
+  .bbh:hover { stroke: var(--accent); }
+  .bbh.hi { fill: var(--accent); stroke: var(--accent); }
+  .bbline { stroke: var(--accent); stroke-width: 2.2; opacity: .85; stroke-linecap: round; }
+  .bbnum { fill: var(--dim); font-family: var(--mono); font-size: 8px; }
+  .bbcol { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .bbrail { stroke-width: 2; opacity: .9; }
+  .bbrail.pos { stroke: #ef4444; }
+  .bbrail.neg { stroke: #3b82f6; }
+  .bbchan { stroke: var(--border2); stroke-width: 1; stroke-dasharray: 3 3; }
+  /* 外设模块 */
+  .modfilter { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .modfilter .lv { padding: 5px 13px; font-size: 12px; border-radius: 999px; color: var(--muted); }
+  .modfilter .lv:hover { border-color: var(--accent); color: var(--fg); }
+  .modfilter .lv.on { background: var(--accent); border-color: var(--accent); color: #0b0b10; font-weight: 700; }
+  .modcard.zero { opacity: .5; }
+  .modissue { padding: 11px 0; border-bottom: 1px solid var(--border); }
+  .modissue .mgh { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 5px; }
+  .modissue .hint { display: inline; margin: 0; }
+  .mline { font-family: var(--mono); font-size: 11.5px; color: #cdd6e4; padding: 3px 0 3px 12px; border-left: 2px solid var(--accent); margin: 3px 0; word-break: break-all; }
+  .moddiag { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .modcard { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 14px 16px; }
+  .modcard .mn { font-size: 13px; font-weight: 620; display: flex; align-items: center; gap: 8px; }
+  .modcard .mc { font-family: var(--mono); font-size: 24px; font-weight: 620; margin-top: 6px; }
+  .modcard .me { font-size: 11.5px; margin-top: 3px; color: var(--muted); }
+  .modcard .me.err { color: var(--err); }
+  .modissue { padding: 9px 0; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 12px; }
+  .modissue:last-child { border: none; }
+  .modissue .hint { color: var(--warn); font-family: var(--sans); font-size: 12px; margin-top: 3px; display: block; }
+  .modempty { color: var(--dim); font-size: 13px; padding: 12px 0; }
+  @media (max-width: 820px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; }
+    nav { grid-row: 2; display: flex; overflow-x: auto; gap: 4px; padding: 8px; border-right: none; border-bottom: 1px solid var(--border); }
+    .nav-group { display: none; }
+    .nav-item { white-space: nowrap; }
+    .nav-item .badge { display: none; }
+    main { padding: 18px 15px 50px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .stat .v { font-size: 22px; }
+    header { padding: 0 12px; gap: 9px; }
+    .brand small { display: none; }
+    .hide-sm { display: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>
+      </div>
+      <div>ESP32 多系列调试台<small>S3 · C3 · C6 · 全系列统一工作台</small></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="status-pill"><span class="dot" id="connDot"></span><span id="connText">未连接</span></div>
+    <button class="btn" id="demoBtn">演示模式</button>
+    <button class="btn primary" id="connectBtn">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v6M12 22v-6M2 12h6M22 12h-6"/><circle cx="12" cy="12" r="3"/></svg>
+      连接串口
+    </button>
+  </header>
+
+  <nav id="nav">
+    <div class="nav-group">工作台</div>
+    <div class="nav-item active" data-view="overview">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+      总览 / 工位
+    </div>
+    <div class="nav-item" data-view="serial">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l3 3-3 3M12 15h6"/></svg>
+      串口日志台 <span class="badge">UART</span>
+    </div>
+    <div class="nav-item" data-view="identify">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 2v2M15 2v2M9 20v2M15 20v2"/></svg>
+      设备识别
+    </div>
+    <div class="nav-group">Flash 工具</div>
+    <div class="nav-item" data-view="flash">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 2v10M8 8l4-4 4 4"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+      烧录 / 读取
+    </div>
+    <div class="nav-item" data-view="partitions">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg>
+      分区表
+    </div>
+    <div class="nav-group">调试 / 参考</div>
+    <div class="nav-item" data-view="jtag">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 2a3 3 0 00-3 3v6a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M5 10v1a7 7 0 0014 0v-1M12 18v4"/></svg>
+      JTAG / GDB
+    </div>
+    <div class="nav-item" data-view="reference">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+      各系列引脚参考
+    </div>
+    <div class="nav-item" data-view="breadboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14h18M9 5v14M15 5v14"/></svg>
+      面包板 / 接线 <span class="badge">教程</span>
+    </div>
+    <div class="nav-item" data-view="modules">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      模块 / 外设 <span class="badge">新</span>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ============ 总览 ============ -->
+    <section class="view active" id="view-overview">
+      <div class="kicker">工作台总览</div>
+      <h1>一块台子，调试全系列 ESP32</h1>
+      <p class="dek">把「识别芯片 → 看日志 → 烧录 → 备份 Flash → 看分区 → JTAG/GDB 调试」这条固件调试链整合到一个界面。S3 / C3 / C6 在 USB、JTAG、下载引脚上的差异已内置为对照表，切换芯片即可取用对应的命令与接线。</p>
+
+      <div class="stats" id="overviewStats"></div>
+
+      <div class="notice info">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <div><b>先看这里：怎么开始</b>
+          插上带数据线的 USB（C3/S3/C6 板载 USB-Serial-JTAG 直连即可，CH340/CP210x 桥无 JTAG），点右上「连接串口」选设备；不插设备可点「演示模式」看台子全貌。烧录/识别的 esptool 命令在对应面板可一键复制。
+        </div>
+      </div>
+
+      <h2>三种典型调试路径</h2>
+      <div class="chipgrid">
+        <div class="chipcard">
+          <div class="cn">免拆识别 · 读 Flash</div>
+          <div class="cid">USB-Serial-JTAG 直连</div>
+          <ul>
+            <li><span>适用</span><span>C3 / S3 / C6</span></li>
+            <li><span>连接</span><span>USB 线直插</span></li>
+            <li><span>识别</span><span>chip_id / flash_id</span></li>
+            <li><span>备份</span><span>read_flash → .bin</span></li>
+          </ul>
+        </div>
+        <div class="chipcard">
+          <div class="cn">烧录 · 保 NVS</div>
+          <div class="cid">esptool write_flash</div>
+          <ul>
+            <li><span>常用偏移</span><span>0x20000 (app)</span></li>
+            <li><span>分区表</span><span>0x8000</span></li>
+            <li><span>bootloader</span><span>0x0</span></li>
+            <li><span>保配置</span><span>跳过 NVS 区</span></li>
+          </ul>
+        </div>
+        <div class="chipcard">
+          <div class="cn">JTAG / GDB 调试</div>
+          <div class="cid">OpenOCD + gdb</div>
+          <ul>
+            <li><span>内置 JTAG</span><span>USB D+/D-</span></li>
+            <li><span>外部探针</span><span>ESP-Prog</span></li>
+            <li><span>断点/单步</span><span>gdb remote :3333</span></li>
+            <li><span>串口并存</span><span>日志仍可见</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="foot">
+        协议引擎 esp-proto.js 已过 14 项单元测试（SLIP 编解码、ROM 帧 <code>&lt;BBHI&gt;</code>、XOR 校验 0xEF、芯片 IMAGE_CHIP_ID 映射、ESP-IDF 分区解析、MD5 RFC1321 向量）。
+        芯片常量核对自 esptool 源码；引脚/特性为乐鑫官方文档值，见「各系列引脚参考」。
+      </div>
+    </section>
+
+    <!-- ============ 串口日志台 ============ -->
+    <section class="view" id="view-serial">
+      <div class="kicker">实时监控</div>
+      <h1>串口日志台</h1>
+      <p class="dek">流式显示 UART / USB-Serial-JTAG 输出，按日志级别过滤、关键字高亮、导出会话。发命令给设备控制台（如 <span class="mono">help</span> / <span class="mono">status</span>），或复位设备。</p>
+
+      <div class="logwrap">
+        <div class="logbar">
+          <div class="chipf" id="lvFilter">
+            <div class="lv on" data-l="E" title="Error 错误">E</div>
+            <div class="lv on" data-l="W" title="Warning 警告">W</div>
+            <div class="lv on" data-l="I" title="Info 信息">I</div>
+            <div class="lv on" data-l="D" title="Debug 调试">D</div>
+          </div>
+          <input id="logSearch" placeholder="搜索日志内容…" style="flex:1;min-width:180px;" />
+          <span id="logCount" class="dim" style="font-family:var(--mono);font-size:11px;white-space:nowrap;"></span>
+          <div class="grow"></div>
+          <button class="btn sm" id="logPause">暂停</button>
+          <button class="btn sm" id="logExport">导出</button>
+          <button class="btn sm" id="logClear">清空</button>
+        </div>
+        <div class="demobar" id="demoBar" style="display:none;">演示数据 · 模拟输出，非真实设备</div>
+        <div class="logbody" id="logBody"></div>
+        <div class="sendrow">
+          <input id="sendInput" placeholder="发送到设备控制台，回车发送…" />
+          <button class="btn sm" id="sendBtn">发送</button>
+          <button class="btn sm" id="sendCtrlC" title="发送中断字符 (0x03)">发 Ctrl-C</button>
+          <button class="btn sm danger" id="resetBtn">复位设备</button>
+        </div>
+      </div>
+      <div class="foot">数据来自已连接的串口；未连接时显示演示日志。波特率默认 115200，可在连接后调整。</div>
+    </section>
+
+    <!-- ============ 设备识别 ============ -->
+    <section class="view" id="view-identify">
+      <div class="kicker">认识你的芯片</div>
+      <h1>设备识别</h1>
+      <p class="dek">读取芯片系列、封装、版本、MAC、Flash 容量与特性。ROM 直连走 esp-proto.js 协议；更稳妥的一键识别用 esptool 命令（点复制后在终端跑）。</p>
+      <div class="notice warn">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+        <div><b>ROM 直连识别标注为「需上板实测」</b>本机当前未插设备，故 ROM 握手路径未在真机验证；协议层已过单元测试。上板前推荐用下方 esptool 命令（权威、稳）。</div>
+      </div>
+
+      <h2>一键识别（esptool，复制即用）</h2>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdChipId">esptool --port /dev/cu.usbmodemXXXX chip_id</span><div class="copy" data-copy="cmdChipId">复制</div></div>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdFlashId">esptool --port /dev/cu.usbmodemXXXX flash_id</span><div class="copy" data-copy="cmdFlashId">复制</div></div>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdReadMac">esptool --port /dev/cu.usbmodemXXXX read_mac</span><div class="copy" data-copy="cmdReadMac">复制</div></div>
+
+      <h2>读到的设备信息</h2>
+      <div class="card" id="idCard">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>芯片信息</h3>
+        <div id="idInfo" class="muted">尚未识别。点右上「连接串口」后用 esptool 读取，或开演示模式看示例。</div>
+      </div>
+    </section>
+
+    <!-- ============ 烧录 / 读取 ============ -->
+    <section class="view" id="view-flash">
+      <div class="kicker">Flash 工具</div>
+      <h1>烧录 / 读取 Flash</h1>
+      <p class="dek">生成 esptool 烧录与备份命令。烧录可跳过 NVS 区（<span class="mono">0x9000</span> 起）以保留 Wi-Fi 配对等设备配置；app 固件常用偏移 <span class="mono">0x20000</span>。</p>
+
+      <div class="card">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 2v10M8 8l4-4 4 4"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>烧录参数</h3>
+        <label class="fld">串口设备</label>
+        <input id="flashPort" value="/dev/cu.usbmodemXXXX" />
+        <div class="row">
+          <div><label class="fld">固件镜像</label><input id="flashBin" value="firmware.bin" /></div>
+          <div><label class="fld">烧录偏移</label>
+            <select id="flashOffset">
+              <option value="0x20000">0x20000 — app（保 NVS 常用）</option>
+              <option value="0x10000">0x10000 — app（标准）</option>
+              <option value="0x0">0x0 — bootloader</option>
+              <option value="0x8000">0x8000 — 分区表</option>
+              <option value="0xe000">0xe000 — otadata</option>
+              <option value="0x1000">0x1000 — ESP32 bootloader</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div><label class="fld">Flash 频率</label><select id="flashFreq"><option>80m</option><option>40m</option><option>26m</option><option>20m</option></select></div>
+          <div><label class="fld">Flash 模式</label><select id="flashMode"><option>dio</option><option>qio</option><option>dout</option><option>qout</option></select></div>
+          <div><label class="fld">Flash 容量</label><select id="flashSize"><option>8MB</option><option>4MB</option><option>2MB</option><option>16MB</option><option>keep</option></select></div>
+        </div>
+      </div>
+
+      <h2>烧录命令</h2>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdFlash"></span><div class="copy" data-copy="cmdFlash">复制</div></div>
+
+      <h2>备份 / 读取 Flash</h2>
+      <div class="row">
+        <div><label class="fld">起始地址</label><input id="readAddr" value="0x0" /></div>
+        <div><label class="fld">大小</label><input id="readSize" value="0x400000" /></div>
+        <div><label class="fld">输出文件</label><input id="readOut" value="backup.bin" /></div>
+      </div>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdRead"></span><div class="copy" data-copy="cmdRead">复制</div></div>
+
+      <h2>其它维护</h2>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdErase">esptool --port /dev/cu.usbmodemXXXX erase_flash</span><div class="copy" data-copy="cmdErase">复制</div></div>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdVerify">esptool --port /dev/cu.usbmodemXXXX verify_flash --diff=yes 0x20000 firmware.bin</span><div class="copy" data-copy="cmdVerify">复制</div></div>
+      <div class="foot">命令按 esptool v6.x 语法生成。NVS 保配置的关键是只写 app 区（<code>0x20000</code>），不覆盖 <code>0x9000</code> 的 NVS 分区。</div>
+    </section>
+
+    <!-- ============ 分区表 ============ -->
+    <section class="view" id="view-partitions">
+      <div class="kicker">Flash 布局</div>
+      <h1>分区表</h1>
+      <p class="dek">上传 ESP-IDF 分区表二进制（默认在 flash <span class="mono">0x8000</span>）或从设备读出的片段，解析为可视化布局。每条目 32 字节，magic <span class="mono">0x50AA</span>。</p>
+      <div class="card">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg>载入分区表</h3>
+        <label class="fld">选择 .bin 文件（drag & drop 或点选）</label>
+        <input type="file" id="partFile" accept=".bin" style="padding:9px" />
+        <div class="muted" style="margin-top:10px;font-size:12.5px;">也可先用 <span class="mono">esptool read_flash 0x8000 0x1000 part.bin</span> 从设备读出，再载入此处。</div>
+      </div>
+      <div id="partResult"></div>
+    </section>
+
+    <!-- ============ JTAG / GDB ============ -->
+    <section class="view" id="view-jtag">
+      <div class="kicker">在线调试</div>
+      <h1>JTAG / GDB 调试</h1>
+      <p class="dek">C3 / S3 / C6 内置 USB-Serial-JTAG，一根 USB 线即可 OpenOCD + GDB 调试（断点、单步、看变量）。无内置 JTAG 的芯片（如经典 ESP32）用 ESP-Prog 外接探针。串口日志与 JTAG 走不同 USB 接口，可并存。</p>
+
+      <div class="row" style="margin-bottom:8px;">
+        <div><label class="fld">目标芯片</label>
+          <select id="jtagChip">
+            <option value="esp32c3">ESP32-C3（RISC-V）</option>
+            <option value="esp32s3">ESP32-S3（Xtensa）</option>
+            <option value="esp32c6">ESP32-C6（RISC-V）</option>
+            <option value="esp32">ESP32（经典，需 ESP-Prog）</option>
+          </select>
+        </div>
+        <div><label class="fld">调试探针</label>
+          <select id="jtagProbe">
+            <option value="builtin">内置 USB-Serial-JTAG</option>
+            <option value="espprog">ESP-Prog（FT2232H）</option>
+          </select>
+        </div>
+      </div>
+
+      <h2>1 · 启动 OpenOCD</h2>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdOpenOCD"></span><div class="copy" data-copy="cmdOpenOCD">复制</div></div>
+
+      <h2>2 · 连接 GDB</h2>
+      <div class="cmd"><span class="prompt">$ </span><span id="cmdGDB"></span><div class="copy" data-copy="cmdGDB">复制</div></div>
+
+      <h2>下载模式（手动进 Bootloader）</h2>
+      <div class="steps" id="bootSteps"></div>
+
+      <div class="notice info">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <div><b>串口与 JTAG 并存</b>USB-Serial-JTAG 的 Interface 0 是 CDC 串口（日志/控制台），JTAG 走独立通道——GDB 挂着断点时，<span class="mono">printf</span> 输出仍能在串口日志台看到。经典 ESP32 用 ESP-Prog 时，UART（下载）与 JTAG 是探针上两个独立接口。</div>
+      </div>
+    </section>
+
+    <!-- ============ 各系列引脚参考 ============ -->
+    <section class="view" id="view-reference">
+      <div class="kicker">硬件参考</div>
+      <h1>各系列引脚参考</h1>
+      <p class="dek">S3 / C3 / C6 在 USB、JTAG、strapping 引脚上的差异一张表看清。数值为乐鑫官方文档值（技术参考手册 / ESP-Prog 接线表），非本机实测。</p>
+
+      <h2>芯片能力对比</h2>
+      <div class="tscroll"><table id="capTable"></table></div>
+
+      <h2>JTAG 引脚对照（接 ESP-Prog 时）</h2>
+      <div class="tscroll"><table id="jtagTable"></table></div>
+
+      <h2>USB（内置 USB-Serial-JTAG）引脚</h2>
+      <div class="tscroll"><table id="usbTable"></table></div>
+
+      <h2>下载模式 Strapping 引脚</h2>
+      <div class="tscroll"><table id="strapTable"></table></div>
+
+      <div class="foot">
+        来源：ESP-Prog 接线表（esp-dev-kits）、内置 JTAG 配置指南（esp-idf）、USB-Serial-JTAG 外设介绍（esp-iot-solution）、esptool targets（IMAGE_CHIP_ID）。USB-Serial-JTAG VID:PID = <code>303A:1001</code>（C3/S3/C6 相同）；CH340 / CP210x 串口桥无 JTAG，需 ESP-Prog 或 UART0 外接。
+      </div>
+    </section>
+    <section class="view" id="view-breadboard">
+      <div class="kicker">动手接线 · Breadboard</div>
+      <h1>面包板上手：认孔位，接 ESP32</h1>
+      <p class="dek">免焊面包板是 ESP32 原型调试的主战场，核心只有一件事：<b>认清哪些孔内部是通的</b>。先用下面的交互孔位图摸清连通关系，再把开发板和外设接上去——鼠标移到任意孔上，会高亮它内部相通的所有孔。</p>
+
+      <h2>交互式孔位图</h2>
+      <div class="bbwrap">
+        <div class="bbhint" id="bbHint">把鼠标移到任意插孔上，看它和哪些孔相通。</div>
+        <div id="bbHost"></div>
+      </div>
+      <p class="dim" style="font-size:12px;margin:10px 0">结构示意（左右各 2 条电源轨 + 中间 10 列，图为部分行；实际常见 30 行 / 400 孔）。连通规则与全尺寸板一致。</p>
+
+      <h2>接线三规则</h2>
+      <div class="chipgrid">
+        <div class="chipcard">
+          <div class="cn">① 横向 5 孔相通</div>
+          <div class="cid">同一行 · 同一半区</div>
+          <ul>
+            <li><span>左半区</span><span>a–e 每行 5 孔通</span></li>
+            <li><span>右半区</span><span>f–j 每行 5 孔通</span></li>
+            <li><span>左右</span><span>被隔槽隔断，不相通</span></li>
+            <li><span>纵向</span><span>上下相邻孔不相通</span></li>
+          </ul>
+        </div>
+        <div class="chipcard">
+          <div class="cn">② 电源轨纵向通</div>
+          <div class="cid">红 + / 蓝 − 沿边贯通</div>
+          <ul>
+            <li><span>红色轨</span><span>+（3V3 / 5V）</span></li>
+            <li><span>蓝色轨</span><span>−（GND）</span></li>
+            <li><span>整条</span><span>同轨所有孔相通</span></li>
+            <li><span>左右轨</span><span>默认不相连，跳线桥接</span></li>
+          </ul>
+        </div>
+        <div class="chipcard">
+          <div class="cn">③ 器件跨隔槽</div>
+          <div class="cid">IC / 开发板骑中间</div>
+          <ul>
+            <li><span>隔槽</span><span>列 e 与 f 之间</span></li>
+            <li><span>作用</span><span>左右两半电气隔离</span></li>
+            <li><span>IC</span><span>两排引脚分落左右</span></li>
+            <li><span>开发板</span><span>引脚分列两侧取用</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <h2>接 ESP32 上手</h2>
+      <div class="card">
+        <h3>供电与摆放</h3>
+        <ul>
+          <li><b>供电</b>：开发板 <code>3V3</code> → 红色电源轨（+），<code>GND</code> → 蓝色电源轨（−）；外设就近从轨上取电。</li>
+          <li><b>摆放</b>：开发板骑在中间隔槽上，引脚分列左右两半、各行独立取用；或整板放一侧，引脚对准同一半区的行。</li>
+          <li><b>取用</b>：一根杜邦线从开发板引脚所在孔，跳到外设所在的行 / 轨即可（同行 5 孔相通，插入即导通）。</li>
+        </ul>
+      </div>
+
+      <h2>常见调试电路</h2>
+      <div class="tscroll"><table>
+        <thead><tr><th>电路</th><th>ESP32 接法</th><th>面包板落点</th><th>要点</th></tr></thead>
+        <tbody>
+          <tr><td>LED + 限流电阻</td><td class="mono">GPIO → 220Ω → LED → GND</td><td>GPIO 占某行，电阻跨两孔，LED 跨到 GND 轨</td><td>电阻限流防烧 LED；LED 长脚为正极</td></tr>
+          <tr><td>按键（输入）</td><td class="mono">GPIO → 按键 → GND</td><td>按键跨两行，一脚接 GPIO 行、一脚接 GND 轨</td><td>配 INPUT_PULLUP，按下读 LOW</td></tr>
+          <tr><td>I2C 传感器</td><td class="mono">3V3 / GND / SDA / SCL</td><td>3V3→红轨、GND→蓝轨，SDA/SCL 各占一行</td><td>SDA/SCL 常需 4.7kΩ 上拉；地址见手册</td></tr>
+          <tr><td>UART 串口</td><td class="mono">TX / RX / GND</td><td>TX、RX 各占一行，GND 接蓝轨</td><td>交叉连接（本机 TX→目标 RX）；务必共地</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="notice warn">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+        <div><b>避坑</b>
+          ① 别把 <code>3V3</code> 与 <code>GND</code> 直接短接（两轨相邻，落孔要小心）；② 大电流外设（电机 / 屏）别只靠开发板 3V3，单独供电并共地；③ ESP32 的 strapping 引脚（见「各系列引脚参考」）上电电平影响启动，别接强上下拉；④ 接线一律先断电。
+        </div>
+      </div>
+
+      <div class="foot">
+        面包板连通规则为免焊板通用结构（同半区 5 孔横通、电源轨纵通、隔槽隔离左右）。ESP32 供电 / strapping / JTAG 引脚见「各系列引脚参考」；烧录 / 识别 / 调试命令见对应面板。
+      </div>
+    </section>
+    <section class="view" id="view-modules">
+      <div class="kicker">外设 · Peripherals</div>
+      <h1>模块接 ESP32：兼容性 + 调试</h1>
+      <p class="dek">ESP32 接麦克风、喇叭、温湿度等模块时，关键就两件事：<b>模块能不能接</b>（接口 / 电压 / 引脚 / 驱动）和<b>接上不工作怎么查</b>。浏览器无法直接驱动挂在 ESP32 总线上的模块，所以「调试」走三条路：兼容性对照、模块日志诊断、自检代码。</p>
+
+      <h2>外设模块兼容性矩阵</h2>
+      <p class="dim" style="font-size:12px;margin:0 0 6px">数值为模块数据手册典型值；I2C/I2S/模拟引脚均可配置，选空闲 GPIO 并避开 strapping（见「各系列引脚参考」）。</p>
+      <div class="modfilter" id="modFilter"></div>
+      <div class="tscroll"><table id="modTable"></table></div>
+
+      <h2>模块日志诊断</h2>
+      <p class="dim" style="font-size:12px;margin:0 0 10px">解析串口日志、按子系统归类并定位模块问题。数据来自当前串口日志台，或导入一份已保存的 <code>.txt</code> 日志。</p>
+      <div class="row" style="align-items:center;gap:10px">
+        <button class="btn primary" id="modAnalyzeBtn" style="flex:0 0 auto;min-width:0">分析当前日志</button>
+        <label class="btn" style="margin:0;cursor:pointer;flex:0 0 auto;min-width:0">导入日志文件<input type="file" id="modFile" accept=".txt,.log" style="display:none"></label>
+      </div>
+      <div class="moddiag" id="modDiag" style="margin:14px 0"></div>
+      <div class="card"><h3>模块相关错误 / 提示</h3><div id="modIssues"></div></div>
+
+      <h2>模块自检代码（贴进 ESP32 控制台）</h2>
+      <div class="card">
+        <h3>I2C 总线扫描（找温湿度 / OLED / IMU 等 I2C 器件）</h3>
+        <p class="dim" style="font-size:12px;margin:0 0 8px">接好 SDA/SCL 后，在 MicroPython REPL 或 Arduino 串口里跑，能列出所有应答的 I2C 器件地址——没列出就是接线 / 地址 / 供电问题。</p>
+        <div class="cmd"><span class="prompt">&gt;&gt;&gt; </span><span id="cmdI2cScan">from machine import Pin, I2C
+i2c = I2C(0, sda=Pin(8), scl=Pin(9), freq=400000)
+print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</span><div class="copy" data-copy="cmdI2cScan">复制</div></div>
+      </div>
+
+      <div class="notice info">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <div><b>模块调试三步</b>
+          ① 对照兼容性矩阵确认接口 / 电压 / 引脚（3.3V 供电、避开 strapping）；② 用上面 I2C 扫描 / 自检代码确认器件被识别；③ 连上看串口日志——模块初始化结果、NACK、超时都会打出来，「模块日志诊断」帮你归类定位。接线细节见「面包板 / 接线」。
+        </div>
+      </div>
+
+      <div class="foot">
+        模块规格为数据手册典型值（INMP441 / MAX98357A / DHT22 / AHT20 / BME280 / SSD1306 / MPU6050 等），引脚可配置、以实际模块手册为准。ESP32 侧安全 GPIO / strapping 见「各系列引脚参考」；模块日志诊断基于串口输出关键词匹配，仅作定位参考。
+      </div>
+    </section>
+  </main>
+</div>
+<script src="esp-proto.js"></script>
+<script>
+(function () {
+  "use strict";
+  var P = window.EspProto;
+  var state = { view: "overview", connected: false, demo: false, port: null, reader: null, logLines: [], paused: false, chip: null };
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+
+  // ---------- 导航 ----------
+  $$("#nav .nav-item").forEach(function (item) {
+    item.addEventListener("click", function () {
+      var v = item.getAttribute("data-view");
+      $$("#nav .nav-item").forEach(function (n) { n.classList.remove("active"); });
+      item.classList.add("active");
+      $$(".view").forEach(function (s) { s.classList.remove("active"); });
+      var el = $("#view-" + v);
+      if (el) el.classList.add("active");
+      state.view = v;
+    });
+  });
+
+  // ---------- 面包板交互 ----------
+  function buildBreadboard() {
+    var host = document.querySelector("#bbHost");
+    if (!host) return;
+    var rows = 14;
+    var cols = ["a","b","c","d","e","f","g","h","i","j"];
+    var termX = { a:62, b:77, c:92, d:107, e:122, f:158, g:173, h:188, i:203, j:218 };
+    var railLx = [14, 30], railRx = [252, 268];
+    var topY = 36, rowSp = 16, hr = 4.3;
+    var W = 284, H = topY + (rows - 1) * rowSp + 26;
+    var s = [];
+    s.push('<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">');
+    cols.forEach(function (c) {
+      s.push('<text class="bbcol" x="' + termX[c] + '" y="18" text-anchor="middle">' + c + '</text>');
+      s.push('<text class="bbcol" x="' + termX[c] + '" y="' + (H - 6) + '" text-anchor="middle">' + c + '</text>');
+    });
+    [railLx, railRx].forEach(function (rx) {
+      s.push('<line class="bbrail pos" x1="' + rx[0] + '" y1="' + (topY - 10) + '" x2="' + rx[0] + '" y2="' + (topY + (rows-1)*rowSp + 10) + '"/>');
+      s.push('<line class="bbrail neg" x1="' + rx[1] + '" y1="' + (topY - 10) + '" x2="' + rx[1] + '" y2="' + (topY + (rows-1)*rowSp + 10) + '"/>');
+      s.push('<text class="bbcol" x="' + rx[0] + '" y="18" text-anchor="middle" fill="#ef4444">+</text>');
+      s.push('<text class="bbcol" x="' + rx[1] + '" y="18" text-anchor="middle" fill="#3b82f6">−</text>');
+    });
+    var chX = (termX.e + termX.f) / 2;
+    s.push('<line class="bbchan" x1="' + chX + '" y1="' + (topY - 12) + '" x2="' + chX + '" y2="' + (topY + (rows-1)*rowSp + 12) + '"/>');
+    s.push('<g id="bbHi"></g>');
+    for (var row = 0; row < rows; row++) {
+      var y = topY + row * rowSp, n = row + 1;
+      s.push('<text class="bbnum" x="46" y="' + (y + 3) + '" text-anchor="end">' + n + '</text>');
+      cols.forEach(function (c) {
+        var half = (c <= "e") ? "L" : "R";
+        var label = half === "L" ? ("第 " + n + " 行 · a–e 相通（5 孔）") : ("第 " + n + " 行 · f–j 相通（5 孔）");
+        s.push('<circle class="bbh" data-net="t' + half + n + '" data-label="' + label + '" cx="' + termX[c] + '" cy="' + y + '" r="' + hr + '"/>');
+      });
+      s.push('<circle class="bbh" data-net="pL+" data-label="左电源轨 +（3V3/5V，整列相通）" cx="' + railLx[0] + '" cy="' + y + '" r="' + hr + '"/>');
+      s.push('<circle class="bbh" data-net="pL-" data-label="左电源轨 −（GND，整列相通）" cx="' + railLx[1] + '" cy="' + y + '" r="' + hr + '"/>');
+      s.push('<circle class="bbh" data-net="pR+" data-label="右电源轨 +（整列相通）" cx="' + railRx[0] + '" cy="' + y + '" r="' + hr + '"/>');
+      s.push('<circle class="bbh" data-net="pR-" data-label="右电源轨 −（GND，整列相通）" cx="' + railRx[1] + '" cy="' + y + '" r="' + hr + '"/>');
+    }
+    s.push('</svg>');
+    host.innerHTML = s.join("");
+    var hint = document.querySelector("#bbHint");
+    var hiLayer = host.querySelector("#bbHi");
+    function clearHi() {
+      Array.prototype.forEach.call(host.querySelectorAll(".bbh.hi"), function (h) { h.classList.remove("hi"); });
+      if (hiLayer) hiLayer.innerHTML = "";
+    }
+    function showNet(net, label) {
+      clearHi();
+      var holes = Array.prototype.slice.call(host.querySelectorAll('.bbh[data-net="' + net + '"]'));
+      holes.forEach(function (h) { h.classList.add("hi"); });
+      if (holes.length && hiLayer) {
+        var xs = holes.map(function (h) { return +h.getAttribute("cx"); });
+        var ys = holes.map(function (h) { return +h.getAttribute("cy"); });
+        var ln = (net.charAt(0) === "p")
+          ? '<line class="bbline" x1="' + xs[0] + '" y1="' + Math.min.apply(null, ys) + '" x2="' + xs[0] + '" y2="' + Math.max.apply(null, ys) + '"/>'
+          : '<line class="bbline" x1="' + Math.min.apply(null, xs) + '" y1="' + ys[0] + '" x2="' + Math.max.apply(null, xs) + '" y2="' + ys[0] + '"/>';
+        hiLayer.innerHTML = ln;
+      }
+      if (hint) hint.innerHTML = "<b>" + label + "</b>";
+    }
+    host.addEventListener("mouseover", function (e) {
+      var t = e.target;
+      if (t.classList && t.classList.contains("bbh")) showNet(t.getAttribute("data-net"), t.getAttribute("data-label"));
+    });
+    host.addEventListener("mouseleave", function () {
+      clearHi();
+      if (hint) hint.innerHTML = "把鼠标移到任意插孔上，看它和哪些孔相通。";
+    });
+  }
+  buildBreadboard();
+
+  // ---------- 外设模块 ----------
+  var MODULES = [
+    ["音频输入","INMP441","I2S","3.3V","SCK/WS/SD","I2S std","数字麦，3 线；避 strapping 脚"],
+    ["音频输入","MAX9814","模拟 ADC","3.3–5V","1×ADC","ADC","模拟麦带 AGC；接 ADC 引脚"],
+    ["音频输入","MSM261","I2S","3.3V","SCK/WS/SD","I2S std","同 INMP441"],
+    ["音频输出","MAX98357A","I2S","3.3–5V","BCLK/LRC/DIN","I2S std","I2S 功放，直推小喇叭"],
+    ["音频输出","TM8211","I2S DAC","3.3–5V","BCK/WS/DIN","I2S","I2S 转模拟输出"],
+    ["音频输出","PAM8403","模拟","5V","DAC/PWM→功放","LEDC/DAC","需 DAC/PWM + 功放，5V 供电"],
+    ["温湿度","DHT22 / AM2302","1-wire 单 GPIO","3.3–5V","1×GPIO","bit-bang","需 10k 上拉；时序敏感"],
+    ["温湿度","AHT20","I2C","3.3V","SDA/SCL","I2C 0x38","地址 0x38"],
+    ["温湿度","SHT30 / SHT31","I2C","3.3V","SDA/SCL","I2C 0x44/45","地址 0x44/0x45"],
+    ["温湿度","BME280","I2C / SPI","3.3V","SDA/SCL","I2C 0x76/77","温湿气压；0x76/0x77"],
+    ["温湿度","DS18B20","1-wire 单 GPIO","3.3–5V","1×GPIO","1-wire","4.7k 上拉"],
+    ["显示","SSD1306 OLED","I2C","3.3V","SDA/SCL","u8g2/esp_lcd","128×64；地址 0x3C/0x3D"],
+    ["显示","SH1106","I2C / SPI","3.3V","SDA/SCL","u8g2","132×64"],
+    ["显示","ST7789","SPI","3.3V","SCK/MOSI/CS/DC/RST","esp_lcd","彩屏，需 SPI 多脚"],
+    ["运动/IMU","MPU6050","I2C","3.3V","SDA/SCL","I2C 0x68/69","六轴；地址 0x68/0x69"],
+    ["运动/IMU","BMI160","I2C / SPI","3.3V","SDA/SCL","I2C","六轴"],
+    ["其他","WS2812 / NeoPixel","单 GPIO","5V（数据或需电平转换）","1×GPIO","RMT/led_strip","5V 供电；3.3V 数据偶尔不稳"],
+    ["其他","RC522 RFID","SPI","3.3V","SCK/MOSI/MISO/CS","SPI","13.56MHz"]
+  ];
+  function renderModules(cat) {
+    var t = document.querySelector("#modTable"); if (!t) return;
+    var rows = MODULES.filter(function (m) { return cat === "全部" || m[0] === cat; });
+    var h = "<thead><tr><th>分类</th><th>模块</th><th>接口</th><th>电压</th><th>ESP32 引脚</th><th>驱动 / 库</th><th>注意 / 兼容</th></tr></thead><tbody>";
+    rows.forEach(function (m) {
+      h += "<tr><td><span class='tag'>" + m[0] + "</span></td><td class=\"mono\">" + m[1] + "</td><td><span class=\"tag info\">" + m[2] + "</span></td><td class=\"mono\">" + m[3] + "</td><td class=\"mono\">" + m[4] + "</td><td class=\"mono\">" + m[5] + "</td><td>" + m[6] + "</td></tr>";
+    });
+    t.innerHTML = h + "</tbody>";
+  }
+  var MOD_CATS = ["全部","音频输入","音频输出","温湿度","显示","运动/IMU","其他"];
+  var mf = document.querySelector("#modFilter");
+  if (mf) {
+    MOD_CATS.forEach(function (c, i) {
+      var b = document.createElement("button");
+      b.className = "lv" + (i === 0 ? " on" : "");
+      b.textContent = c;
+      b.addEventListener("click", function () {
+        Array.prototype.forEach.call(mf.children, function (x) { x.classList.remove("on"); });
+        b.classList.add("on");
+        renderModules(c);
+      });
+      mf.appendChild(b);
+    });
+  }
+  renderModules("全部");
+
+  // 模块日志诊断
+  var MOD_SUBSYS = [
+    { name: "I2C 总线", re: /i2c/i, hint: "I2C 异常(NACK/超时)：查 SDA/SCL 接线、4.7k 上拉、器件地址、3.3V 供电" },
+    { name: "音频 I2S/Codec", re: /i2s|audio|codec|es8311|max98357|inmp441|msm261|nau88|es7210/i, hint: "音频链路异常：查 I2S BCLK/WS/DIN 接线、时钟配置、codec 初始化" },
+    { name: "显示", re: /ssd1306|sh1106|st7789|lcd|display|oled|panel/i, hint: "显示初始化失败：查 I2C/SPI 接线、地址(0x3C)、驱动型号匹配" },
+    { name: "传感器/IMU", re: /dht|aht|sht|bme|bmp|sensor|mpu|imu|temp|humid|imu6050/i, hint: "传感器读取异常：查接线、上拉、地址、供电、采样时序" },
+    { name: "Wi-Fi/网络", re: /wifi|80211|netif|tcpip|dhcp/i, hint: "网络异常：查 SSID/密码、信号强度、DHCP" },
+    { name: "蓝牙 BLE", re: /\bbt\b|\bble\b|nimble|bluedroid/i, hint: "蓝牙异常：查天线、供电、协议栈配置" },
+    { name: "Flash/PSRAM", re: /flash|psram|spiram|spi_flash/i, hint: "存储异常：查 flash 型号/容量配置、PSRAM 初始化" }
+  ];
+  function analyzeModules(lines) {
+    var groups = {};
+    MOD_SUBSYS.forEach(function (s) { groups[s.name] = { def: s, count: 0, errors: [] }; });
+    (lines || []).forEach(function (raw) {
+      var line = (typeof raw === "string") ? raw : (raw && (raw.line || raw.msg || raw.text)) || "";
+      if (!line) return;
+      MOD_SUBSYS.forEach(function (s) {
+        if (s.re.test(line)) {
+          groups[s.name].count++;
+          var isErr = /\bE \(/.test(line) || /NACK|FAIL|fail|timeout|error|无法|失败|not found|no such/i.test(line);
+          if (isErr && groups[s.name].errors.length < 6) groups[s.name].errors.push(line.trim());
+        }
+      });
+    });
+    return groups;
+  }
+  function renderDiag(groups) {
+    var dh = "", ih = "", anyGroup = 0;
+    MOD_SUBSYS.forEach(function (s) {
+      var g = groups[s.name];
+      dh += "<div class=\"modcard" + (g.count ? "" : " zero") + "\"><div class=\"mn\"><span class=\"tag\">" + s.name + "</span></div><div class=\"mc\">" + g.count + " 条</div><div class=\"me" + (g.errors.length ? " err" : "") + "\">错误 " + g.errors.length + " 条</div></div>";
+      if (g.errors.length) {
+        anyGroup++;
+        ih += "<div class=\"modissue\"><div class=\"mgh\"><span class=\"tag\">" + s.name + "</span><span class=\"hint\">↳ " + s.hint + "</span></div>";
+        g.errors.forEach(function (e) { ih += "<div class=\"mline\">" + e.replace(/</g, "&lt;") + "</div>"; });
+        ih += "</div>";
+      }
+    });
+    document.querySelector("#modDiag").innerHTML = dh;
+    document.querySelector("#modIssues").innerHTML = anyGroup ? ih : "<div class=\"modempty\">暂无模块相关错误。连接设备后点「分析当前日志」，或导入一份日志文件。</div>";
+  }
+  var mab = document.querySelector("#modAnalyzeBtn");
+  if (mab) mab.addEventListener("click", function () { renderDiag(analyzeModules(state.logLines || [])); });
+  var mfile = document.querySelector("#modFile");
+  if (mfile) mfile.addEventListener("change", function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { renderDiag(analyzeModules(String(r.result).split(/\r?\n/))); };
+    r.readAsText(f);
+  });
+  renderDiag(analyzeModules(state.logLines || []));
+
+  // ---------- 连接状态 ----------
+  function setConn(kind, text) {
+    var dot = $("#connDot");
+    dot.className = "dot" + (kind === "live" ? " live" : kind === "demo" ? " demo" : "");
+    $("#connText").textContent = text;
+    $("#connectBtn").textContent = kind === "live" ? "断开连接" : "连接串口";
+  }
+
+  // ---------- 复制 ----------
+  $$(".copy").forEach(function (c) {
+    c.addEventListener("click", function () {
+      var targetId = c.getAttribute("data-copy");
+      var text = ($("#" + targetId) || {}).textContent || "";
+      copyText(text, c);
+    });
+  });
+  function copyText(text, btn) {
+    var done = function () {
+      if (!btn) return;
+      var old = btn.textContent; btn.textContent = "已复制";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  // ---------- 日志台 ----------
+  var levels = { E: true, W: true, I: true, D: true };
+  function appendLog(lv, msg) {
+    state.logLines.push({ t: new Date(), lv: lv, msg: msg });
+    if (state.logLines.length > 2000) state.logLines.shift();
+    if (!state.paused) renderLog();
+  }
+  function renderLog() {
+    var body = $("#logBody");
+    var q = ($("#logSearch").value || "").trim();
+    var html = "";
+    var shown = 0;
+    state.logLines.forEach(function (l) {
+      if (!levels[l.lv]) return;
+      if (q && l.msg.toLowerCase().indexOf(q.toLowerCase()) === -1) return;
+      shown++;
+      var raw = l.msg.replace(/^[EWID] \(\d+\)\s*/, "");
+      var msg = escapeHtml(raw);
+      if (q) msg = msg.replace(new RegExp(escapeRe(q), "gi"), function (m) { return "<mark>" + m + "</mark>"; });
+      var ts = l.t.toTimeString().slice(0, 8) + "." + String(l.t.getMilliseconds()).padStart(3, "0");
+      html += '<div class="logline ' + l.lv + '"><span class="ts">' + ts + '</span><span class="lvn">' + l.lv + '</span><span class="msg">' + msg + "</span></div>";
+    });
+    body.innerHTML = html;
+    var lc = document.querySelector("#logCount"); if (lc) lc.textContent = "显示 " + shown + " / 共 " + state.logLines.length + " 条";
+    if (!state.paused) body.scrollTop = body.scrollHeight;
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+  $$("#lvFilter .lv").forEach(function (el) {
+    el.addEventListener("click", function () {
+      var l = el.getAttribute("data-l");
+      levels[l] = !levels[l];
+      el.classList.toggle("on", levels[l]);
+      renderLog();
+    });
+  });
+  $("#logSearch").addEventListener("input", renderLog);
+  $("#logClear").addEventListener("click", function () { state.logLines = []; renderLog(); });
+  $("#logPause").addEventListener("click", function () {
+    state.paused = !state.paused;
+    this.textContent = state.paused ? "继续" : "暂停";
+    if (!state.paused) renderLog();
+  });
+  $("#logExport").addEventListener("click", function () {
+    var txt = state.logLines.map(function (l) {
+      return l.t.toISOString() + " [" + l.lv + "] " + l.msg;
+    }).join("\n");
+    var blob = new Blob([txt], { type: "text/plain" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "esp32-log-" + Date.now() + ".txt";
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  // ---------- Web Serial ----------
+  $("#connectBtn").addEventListener("click", function () {
+    if (state.connected) { disconnect(); return; }
+    connect();
+  });
+  function connect() {
+    if (!("serial" in navigator)) {
+      appendLog("E", "当前浏览器不支持 Web Serial。请用 Chrome/Edge 89+ 并以 http://localhost 或 https 打开。");
+      alert("此浏览器/环境不支持 Web Serial。\n\n请用 Chrome 或 Edge 89+ 打开本页（file:// 通常可用；若不可用，用 `python3 -m http.server` 起本地服务后走 http://localhost）。\n\n烧录、识别、引脚参考、分区解析在无 Web Serial 时仍完全可用。");
+      return;
+    }
+    navigator.serial.requestPort().then(function (port) {
+      state.port = port;
+      return port.open({ baudRate: 115200 });
+    }).then(function () {
+      state.connected = true; state.demo = false;
+      setConn("live", "已连接 · 115200");
+      appendLog("I", "串口已连接，波特率 115200。");
+      readLoop();
+    }).catch(function (e) {
+      appendLog("E", "连接失败/已取消：" + (e && e.message ? e.message : e));
+    });
+  }
+  function disconnect() {
+    state.connected = false;
+    try { if (state.reader) state.reader.cancel(); } catch (e) {}
+    try { if (state.port) state.port.close(); } catch (e) {}
+    state.reader = null; state.port = null;
+    setConn("none", "未连接");
+    appendLog("I", "串口已断开。");
+  }
+  function readLoop() {
+    if (!state.port || !state.port.readable) return;
+    var dec = new TextDecoder();
+    state.reader = state.port.readable.getReader();
+    (function pump() {
+      state.reader.read().then(function (r) {
+        if (r.done) return;
+        var text = dec.decode(r.value);
+        text.split(/\r?\n/).forEach(function (line) { if (line) appendLog(classify(line), line); });
+        pump();
+      }).catch(function () {});
+    })();
+  }
+  function classify(line) {
+    if (/\bE \(/.test(line) || /\bERROR\b|E \(\d+\)/.test(line)) return "E";
+    if (/\bW \(/.test(line) || /\bWARN\w*\b/.test(line)) return "W";
+    if (/\bD \(/.test(line) || /\bDEBUG\b/.test(line)) return "D";
+    return "I";
+  }
+
+  // 发送
+  function send(text) {
+    if (state.demo) { appendLog("I", "> " + text + "   (演示模式，未真实下发)"); return; }
+    if (!state.connected || !state.port || !state.port.writable) { appendLog("W", "未连接串口，无法发送。"); return; }
+    var w = state.port.writable.getWriter();
+    w.write(new TextEncoder().encode(text + "\r\n")).then(function () { w.releaseLock(); })
+      .catch(function (e) { appendLog("E", "发送失败：" + e.message); });
+  }
+  $("#sendBtn").addEventListener("click", function () { var v = $("#sendInput").value; if (v) { send(v); $("#sendInput").value = ""; } });
+  $("#sendInput").addEventListener("keydown", function (e) { if (e.key === "Enter") { var v = this.value; if (v) { send(v); this.value = ""; } } });
+  $("#sendCtrlC").addEventListener("click", function () {
+    if (state.demo) { appendLog("I", "> ^C   (演示)"); return; }
+    if (state.connected && state.port && state.port.writable) {
+      var w = state.port.writable.getWriter();
+      w.write(new Uint8Array([0x03])).then(function () { w.releaseLock(); });
+    }
+  });
+  $("#resetBtn").addEventListener("click", function () {
+    if (state.demo) { appendLog("I", "> 复位设备 (演示)"); return; }
+    if (state.port && state.port.setSignals) {
+      state.port.setSignals({ dataTerminalReady: false, requestToSend: true }).then(function () {
+        return new Promise(function (r) { setTimeout(r, 100); });
+      }).then(function () {
+        return state.port.setSignals({ dataTerminalReady: true, requestToSend: false });
+      }).then(function () { appendLog("I", "已触发设备复位。"); })
+        .catch(function (e) { appendLog("E", "复位失败：" + e.message); });
+    } else { appendLog("W", "当前连接不支持 DTR/RTS 复位。"); }
+  });
+
+  // ---------- 演示模式 ----------
+  $("#demoBtn").addEventListener("click", function () {
+    state.demo = !state.demo;
+    if (state.demo) { startDemo(); } else { stopDemo(); }
+  });
+  var demoTimer = null;
+  function startDemo() {
+    state.demo = true;
+    setConn("demo", "演示模式");
+    $("#demoBtn").textContent = "退出演示";
+    var db=document.querySelector("#demoBar"); if(db) db.style.display="block";
+    var cb=document.querySelector("#connectBtn"); if(cb) cb.title="演示模式中，点击将尝试连接真实串口";
+    state.logLines = [];
+    renderLog();
+    appendLog("I", "=== 演示模式：模拟 ESP32-C3（FoloToy AI Passport）启动日志 ===");
+    var demoChip = P.CHIPS.esp32c3;
+    state.chip = demoChip;
+    renderIdentify({
+      chip: demoChip, mac: "48:F6:EE:54:3B:E8", crystal: "40 MHz",
+      flash: "8 MB (GD)", rev: "v0.3", pkg: "ESP32-C3 (QFN32)",
+      features: ["Wi-Fi", "BT 5 (LE)", "Single Core", "160MHz", "Embedded Flash 8MB (GD)"],
+    });
+    var boot = [
+      ["I", "ESP-ROM:esp32c3-api1-20210207"],
+      ["I", "Build:Feb  7 2021"],
+      ["I", "rst:0x1 (POWERON),boot:0x9 (SPI_FAST_FLASH_BOOT)"],
+      ["I", "SPIWP:0xee mode:DIO, clock div:1"],
+      ["I", "load:0x3fcd8000,len:0x15a0"],
+      ["I", "entry 0x403803ae"],
+      ["I", "I (28) boot: ESP-IDF v6.1.1 2nd stage bootloader"],
+      ["I", "I (30) boot: chip revision: v0.3"],
+      ["I", "I (33) boot: SPI Speed      : 80MHz"],
+      ["I", "I (37) boot: SPI Mode       : DIO"],
+      ["I", "I (41) boot: SPI Flash Size : 8MB"],
+      ["I", "I (46) heap_init: Initializing. RAM available: 292KB"],
+      ["W", "W (61) flash_read: fallback to 40MHz clock"],
+      ["I", "I (72) wifi:init rx ba win: 6"],
+      ["I", "I (88) wifi:mode : sta (48:f6:ee:54:3b:e8)"],
+      ["D", "D (140) port_buttons: ADC ladder btn=0 raw=1834"],
+      ["E", "E (212) es8311: i2c read timeout addr=0x18 reg=0x01"],
+      ["I", "I (260) app: gadget sdk ready, waiting for audio"],
+    ];
+    var i = 0;
+    clearInterval(demoTimer);
+    demoTimer = setInterval(function () {
+      if (i >= boot.length) { clearInterval(demoTimer); return; }
+      appendLog(boot[i][0], boot[i][1]); i++;
+    }, 260);
+    // 切到串口台看演示
+    $$("#nav .nav-item").forEach(function (n) { n.classList.remove("active"); });
+    $('#nav .nav-item[data-view="serial"]').classList.add("active");
+    $$(".view").forEach(function (s) { s.classList.remove("active"); });
+    $("#view-serial").classList.add("active");
+  }
+  function stopDemo() {
+    state.demo = false; clearInterval(demoTimer);
+    setConn("none", "未连接");
+    $("#demoBtn").textContent = "演示模式";
+    var db2=document.querySelector("#demoBar"); if(db2) db2.style.display="none";
+    var cb2=document.querySelector("#connectBtn"); if(cb2) cb2.title="";
+  }
+
+  // ---------- 设备识别渲染 ----------
+  function renderIdentify(info) {
+    var f = info.features.map(function (x) { return '<span class="tag info" style="margin:3px 4px 3px 0;">' + x + "</span>"; }).join("");
+    $("#idInfo").innerHTML =
+      '<div class="stats" style="margin:6px 0 2px;">' +
+      statCell("芯片系列", info.chip.name, info.chip.arch) +
+      statCell("封装 / 版本", info.pkg, "revision " + info.rev) +
+      statCell("MAC 地址", info.mac, "BASE_MAC") +
+      statCell("Flash", info.flash, "晶振 " + info.crystal) +
+      "</div>" +
+      '<div style="margin-top:12px;"><label class="fld">特性</label>' + f + "</div>" +
+      '<div class="muted" style="margin-top:12px;font-size:12.5px;">USB：' + info.chip.usb +
+      (info.chip.usbPins ? "（D+ = GPIO" + info.chip.usbPins.dp + "，D- = GPIO" + info.chip.usbPins.dn + "）" : "") + "</div>";
+  }
+  function statCell(k, v, sub) {
+    return '<div class="stat"><div class="k">' + k + '</div><div class="v" style="font-size:18px;">' + v + '</div><div class="sub">' + (sub || "") + "</div></div>";
+  }
+
+  // ---------- 总览 stats ----------
+  function renderOverview() {
+    var chips = Object.keys(P.CHIPS).length;
+    $("#overviewStats").innerHTML =
+      statCell2("支持系列", chips, "S3 / C3 / C6 / 经典", "个") +
+      statCell2("协议测试", "14/14", "单元测试全通过", "项") +
+      statCell2("USB-Serial-JTAG", "303A:1001", "C3/S3/C6 直连免拆", "") +
+      statCell2("调试链路", "6", "识别→日志→烧录→备份→分区→JTAG", "段");
+  }
+  function statCell2(k, v, sub, unit) {
+    return '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + (unit ? "<small>" + unit + "</small>" : "") + '</div><div class="sub">' + sub + "</div></div>";
+  }
+
+  // ---------- 命令生成 ----------
+  function portVal() { return $("#flashPort") ? $("#flashPort").value : "/dev/cu.usbmodemXXXX"; }
+  function genFlash() {
+    var e = function (id) { return ($("#" + id) || {}).value; };
+    var cmd = "esptool --port " + e("flashPort") + " --before default_reset --after hard_reset write_flash" +
+      " --flash_mode " + e("flashMode") + " --flash_freq " + e("flashFreq") + " --flash_size " + e("flashSize") +
+      " " + e("flashOffset") + " " + e("flashBin");
+    $("#cmdFlash").textContent = cmd;
+  }
+  function genRead() {
+    var cmd = "esptool --port " + portVal() + " read_flash " + $("#readAddr").value + " " + $("#readSize").value + " " + $("#readOut").value;
+    $("#cmdRead").textContent = cmd;
+  }
+  ["flashPort", "flashBin", "flashOffset", "flashFreq", "flashMode", "flashSize", "readAddr", "readSize", "readOut"].forEach(function (id) {
+    var el = $("#" + id);
+    if (el) el.addEventListener("input", function () { genFlash(); genRead(); updateIdCmds(); });
+    if (el) el.addEventListener("change", function () { genFlash(); genRead(); updateIdCmds(); });
+  });
+  function updateIdCmds() {
+    var p = portVal();
+    $("#cmdChipId").textContent = "esptool --port " + p + " chip_id";
+    $("#cmdFlashId").textContent = "esptool --port " + p + " flash_id";
+    $("#cmdReadMac").textContent = "esptool --port " + p + " read_mac";
+    $("#cmdErase").textContent = "esptool --port " + p + " erase_flash";
+    $("#cmdVerify").textContent = "esptool --port " + p + " verify_flash --diff=yes 0x20000 firmware.bin";
+  }
+
+  // ---------- JTAG/GDB 命令 ----------
+  function genJtag() {
+    var chipKey = $("#jtagChip").value;
+    var chip = P.CHIPS[chipKey];
+    var probe = $("#jtagProbe").value;
+    var oc, gdb;
+    if (probe === "builtin") {
+      oc = "openocd -f board/" + chip.openocd;
+    } else {
+      oc = "openocd -f interface/ftdi/esp_ftdi.cfg -f target/" + chip.openocd.replace("-builtin", "") ;
+    }
+    var toolchain = chipKey === "esp32s3" ? "xtensa-esp32s3-elf-gdb" : "riscv32-esp-elf-gdb";
+    if (chipKey === "esp32") toolchain = "xtensa-esp32-elf-gdb";
+    gdb = toolchain + ' build/firmware.elf -ex "target remote :3333" -ex "monitor reset halt" -ex "break app_main" -ex "continue"';
+    $("#cmdOpenOCD").textContent = oc;
+    $("#cmdGDB").textContent = gdb;
+    // 下载模式步骤
+    var boot = chip.bootPin;
+    var steps =
+      '<div class="step"><div class="n">1</div><div class="txt"><b>按住 BOOT</b><span class="muted">GPIO' + boot + ' 拉低进下载模式</span></div></div>' +
+      '<div class="step"><div class="n">2</div><div class="txt"><b>点按 RESET / EN</b><span class="muted">保持 BOOT 按住</span></div></div>' +
+      '<div class="step"><div class="n">3</div><div class="txt"><b>松开 BOOT</b><span class="muted">看到 ESP-ROM 标识即进入 Bootloader</span></div></div>' +
+      '<div class="step"><div class="n">4</div><div class="txt"><b>Strapping 引脚</b><span class="muted">GPIO' + chip.strapping.join(" / GPIO") + '（上下电需注意电平）</span></div></div>';
+    $("#bootSteps").innerHTML = steps;
+  }
+  ["jtagChip", "jtagProbe"].forEach(function (id) { $("#" + id).addEventListener("change", genJtag); });
+
+  // ---------- 分区表 ----------
+  $("#partFile").addEventListener("change", function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var bytes = new Uint8Array(fr.result);
+      var res = P.parsePartitionTable(bytes);
+      renderPartitions(res, f.name);
+    };
+    fr.readAsArrayBuffer(f);
+  });
+  function renderPartitions(res, fname) {
+    if (!res.entries.length) {
+      $("#partResult").innerHTML = '<div class="notice warn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg><div><b>未解析到分区条目</b>请确认这是 ESP-IDF 分区表二进制（含 0x50AA magic），通常从 flash 0x8000 读出。</div></div>';
+      return;
+    }
+    var rows = res.entries.map(function (en) {
+      return "<tr><td class='mono'>" + escapeHtml(en.label) + "</td><td>" + en.typeLabel + "</td><td class='mono'>0x" +
+        en.offset.toString(16) + "</td><td class='mono'>0x" + en.size.toString(16) + "</td><td class='mono'>" +
+        fmtSize(en.size) + "</td><td class='mono'>" + (en.flags ? "0x" + en.flags.toString(16) : "—") + "</td></tr>";
+    }).join("");
+    $("#partResult").innerHTML =
+      '<div class="notice ok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M20 6L9 17l-5-5"/></svg><div><b>解析成功：' + res.entries.length + " 个分区</b>来源 " + escapeHtml(fname) + "，分区表基址 0x" + res.base.toString(16) + "。</div></div>" +
+      '<div class="card"><h3>分区布局</h3><div class="tscroll"><table><thead><tr><th>Label</th><th>类型/子类型</th><th>偏移</th><th>大小</th><th>容量</th><th>Flags</th></tr></thead><tbody>' + rows + "</tbody></table></div></div>";
+  }
+  function fmtSize(n) {
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+    return n + " B";
+  }
+
+  // ---------- 参考表 ----------
+  function renderReference() {
+    var order = ["esp32s3", "esp32c3", "esp32c6", "esp32"];
+    var caps = [
+      ["架构", function (c) { return c.arch; }],
+      ["CPU 主频", function (c) { return c.cpu; }],
+      ["PSRAM", function (c) { return c.psram; }],
+      ["Wi-Fi", function (c) { return c.wifi; }],
+      ["蓝牙", function (c) { return c.bt; }],
+      ["USB 能力", function (c) { return c.usb; }],
+      ["内置 USB-JTAG", function (c) { return c.usbSerialJtag ? "✓" : "✗"; }],
+      ["IMAGE_CHIP_ID", function (c) { return c.imageId + " (0x" + c.imageId.toString(16) + ")"; }],
+    ];
+    var head = "<thead><tr><th>参数</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead>";
+    var body = "<tbody>" + caps.map(function (row) {
+      return "<tr><td class='muted'>" + row[0] + "</td>" + order.map(function (k) { return "<td class='mono'>" + row[1](P.CHIPS[k]) + "</td>"; }).join("") + "</tr>";
+    }).join("") + "</tbody>";
+    $("#capTable").innerHTML = head + body;
+
+    // JTAG 引脚
+    var jrows = ["tms", "tck", "tdo", "tdi"].map(function (sig) {
+      return "<tr><td class='muted'>" + sig.toUpperCase() + "</td>" + order.map(function (k) {
+        return "<td class='mono'><span class='pin'>GPIO" + P.CHIPS[k].jtagPins[sig] + "</span></td>";
+      }).join("") + "</tr>";
+    }).join("");
+    $("#jtagTable").innerHTML = "<thead><tr><th>JTAG 信号</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + jrows + "</tbody>";
+
+    // USB 引脚
+    var urows = ["dp", "dn"].map(function (sig) {
+      return "<tr><td class='muted'>" + (sig === "dp" ? "D+" : "D-") + "</td>" + order.map(function (k) {
+        var p = P.CHIPS[k].usbPins;
+        return "<td class='mono'>" + (p ? "<span class='pin'>GPIO" + p[sig] + "</span>" : "<span class='dim'>无</span>") + "</td>";
+      }).join("") + "</tr>";
+    }).join("");
+    $("#usbTable").innerHTML = "<thead><tr><th>USB 信号</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + urows + "</tbody>";
+
+    // strapping
+    var srows = "<tr><td class='muted'>BOOT 引脚</td>" + order.map(function (k) { return "<td class='mono'><span class='pin'>GPIO" + P.CHIPS[k].bootPin + "</span></td>"; }).join("") + "</tr>" +
+      "<tr><td class='muted'>Strapping</td>" + order.map(function (k) {
+        return "<td class='mono'>" + P.CHIPS[k].strapping.map(function (g) { return "<span class='pin' style='margin:2px;display:inline-block;'>GPIO" + g + "</span>"; }).join(" ") + "</td>";
+      }).join("") + "</tr>";
+    $("#strapTable").innerHTML = "<thead><tr><th>项</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + srows + "</tbody>";
+  }
+
+  // ---------- 初始化 ----------
+  renderOverview();
+  renderReference();
+  genFlash(); genRead(); genJtag(); updateIdCmds();
+
+  // Web Serial 可用性提示
+  if (!("serial" in navigator)) {
+    setTimeout(function () {
+      $("#connDot").className = "dot demo";
+      $("#connText").textContent = "无 Web Serial";
+    }, 100);
+  }
+})();
+</script>
+</body>
+</html>

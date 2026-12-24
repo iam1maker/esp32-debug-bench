@@ -1,0 +1,112 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x2b (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037f4f2
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x55c
+load:0x403c8700,len:0xc3c
+load:0x403cb700,len:0x2e84
+entry 0x403c8908
+I (33) octal_psram: vendor id    : 0x0d (AP)
+I (33) octal_psram: dev id       : 0x02 (generation 3)
+I (33) octal_psram: density      : 0x03 (64 Mbit)
+I (35) octal_psram: good-die     : 0x01 (Pass)
+I (39) octal_psram: Latency      : 0x01 (Fixed)
+I (43) octal_psram: VCC          : 0x01 (3V)
+I (47) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (52) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (57) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (62) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (67) octal_psram: DriveStrength: 0x00 (1/1)
+I (71) MSPI Timing: PSRAM timing tuning index: 5
+I (75) esp_psram: Found 8MB PSRAM device
+I (79) esp_psram: Speed: 80MHz
+I (82) cpu_start: Multicore app
+I (96) cpu_start: Pro cpu start user code
+I (96) cpu_start: cpu freq: 240000000 Hz
+I (96) app_init: Application information:
+I (96) app_init: Project name:     xiaozhi
+I (100) app_init: App version:      1.9.2
+I (103) app_init: Compile time:     Sep 16 2025 16:08:00
+I (109) app_init: ELF file SHA256:  97ebeee2f...
+I (113) app_init: ESP-IDF:          v5.5
+I (117) efuse_init: Min chip rev:     v0.0
+I (120) efuse_init: Max chip rev:     v0.99 
+I (124) efuse_init: Chip rev:         v0.2
+I (128) heap_init: Initializing. RAM available for dynamic allocation:
+I (134) heap_init: At 3FCA99D8 len 0003FD38 (255 KiB): RAM
+I (140) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (145) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+I (150) heap_init: At 600FE020 len 00001FB8 (7 KiB): RTCRAM
+I (155) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (162) spi_flash: detected chip: boya
+I (165) spi_flash: flash io: qio
+I (169) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (175) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (181) main_task: Started on CPU0
+I (191) esp_psram: Reserving pool of 64K of internal memory for DMA/internal allocations
+I (191) main_task: Calling app_main()
+I (211) Board: UUID=3a16401e-9cc8-4813-b3cb-541334a4356a SKU=bread-compact-wifi
+I (211) button: IoT Button Version: 4.1.3
+I (211) CompactWifiBoard: Install SSD1306 driver
+I (211) CompactWifiBoard: SSD1306 driver installed
+E (211) i2c.master: I2C hardware NACK detected
+E (221) i2c.master: I2C transaction unexpected nack detected
+E (221) i2c.master: s_i2c_synchronous_transaction(945): I2C transaction failed
+E (231) i2c.master: i2c_master_multi_buffer_transmit(1214): I2C transaction failed
+E (241) lcd_panel.io.i2c: panel_io_i2c_tx_buffer(193): i2c transaction failed
+E (241) lcd_panel.ssd1306: panel_ssd1306_init(151): io tx param SSD1306_CMD_SET_MULTIPLEX failed
+E (251) CompactWifiBoard: Failed to initialize display
+I (261) Display: Power management not supported
+I (261) MCP: Add tool: self.lamp.get_state
+I (271) MCP: Add tool: self.lamp.turn_on
+I (271) MCP: Add tool: self.lamp.turn_off
+I (271) Application: STATE: starting
+I (281) NoAudioCodec: Simplex channels created
+I (281) AudioCodec: Set input enable to true
+I (281) AudioCodec: Set output enable to true
+I (291) AudioCodec: Audio codec started
+I (291) Application: STATE: configuring
+I (301) DnsServer: Starting DNS server
+I (301) pp: pp rom version: e7ae62f
+I (301) net80211: net80211 rom version: e7ae62f
+I (321) wifi:wifi driver task: 3fcd2008, prio:23, stack:6144, core=0
+I (321) wifi:wifi firmware version: f3dbad7
+I (321) wifi:wifi certification version: v7.0
+I (321) wifi:config NVS flash: enabled
+I (321) wifi:config nano formatting: enabled
+I (331) wifi:Init data frame dynamic rx buffer num: 8
+I (331) wifi:Init dynamic rx mgmt buffer num: 5
+I (341) wifi:Init management short buffer num: 32
+I (341) wifi:Init dynamic tx buffer num: 32
+I (351) wifi:Init static tx FG buffer num: 2
+I (351) wifi:Init static rx buffer size: 1600
+I (351) wifi:Init static rx buffer num: 6
+I (361) wifi:Init dynamic rx buffer num: 8
+I (361) wifi_init: rx ba win: 6
+I (361) wifi_init: accept mbox: 6
+I (371) wifi_init: tcpip mbox: 32
+I (371) wifi_init: udp mbox: 6
+I (371) wifi_init: tcp mbox: 6
+I (381) wifi_init: tcp tx win: 5760
+I (381) wifi_init: tcp rx win: 5760
+I (381) wifi_init: tcp mss: 1440
+I (391) wifi:Set ps type: 0, coexist: 0
+
+I (391) phy_init: phy_version 701,f4f1da3a,Mar  3 2025,15:50:10
+I (431) phy_init: Saving new calibration data due to checksum failure or outdated calibration data, mode(0)
+I (451) wifi:mode : sta (8c:45:98:1f:40:e0) + softAP (8c:45:98:1f:40:e1)
+I (451) wifi:enable tsf
+I (451) wifi:Total power save buffer number: 16
+I (451) wifi:Init max length of beacon: 752/752
+I (451) wifi:Init max length of beacon: 752/752
+I (461) WifiConfigurationAp: Access Point started with SSID Xiaozhi-40E1
+I (461) esp_netif_lwip: DHCP server started on interface WIFI_AP_DEF with IP: 192.168.4.1
+I (481) WifiConfigurationAp: Web server started
+W (1981) Application: Alert [gear] 配网模式: 手机连接热点 Xiaozhi-40E1，浏览器访问 http://192.168.4.1
+
+
+I (1981) AudioService: OpusHead: version=1, channels=1, sample_rate=16000
+I (1981) AudioService: Resampling audio from 16000 to 24000
+I (1991) OpusResampler: Resampler configured with input sample rate 16000 and output sample rate 24000
