@@ -229,6 +229,15 @@
   .modissue:last-child { border: none; }
   .modissue .hint { color: var(--warn); font-family: var(--sans); font-size: 12px; margin-top: 3px; display: block; }
   .modempty { color: var(--dim); font-size: 13px; padding: 12px 0; }
+  /* 串口选择弹窗 */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 50; }
+  .modal.show { display: flex; }
+  .modal-box { background: var(--card); border: 1px solid var(--border2); border-radius: var(--r); padding: 18px 20px; width: min(560px, 92vw); }
+  .modal-box h3 { margin: 0 0 12px; font-size: 15px; font-weight: 620; }
+  .pitem { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 8px; border: 1px solid var(--border2); background: var(--panel); color: var(--fg); cursor: pointer; }
+  .pitem:hover { border-color: var(--accent); background: var(--card2); }
+  .pitem .pmuted { color: var(--muted); font-size: 11.5px; }
+  .modal-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
   @media (max-width: 820px) {
     .app { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; }
     nav { grid-row: 2; display: flex; overflow-x: auto; gap: 4px; padding: 8px; border-right: none; border-bottom: 1px solid var(--border); }
@@ -356,7 +365,7 @@
       </div>
 
       <div class="foot">
-        协议引擎 esp-proto.js 已过 14 项单元测试（SLIP 编解码、ROM 帧 <code>&lt;BBHI&gt;</code>、XOR 校验 0xEF、芯片 IMAGE_CHIP_ID 映射、ESP-IDF 分区解析、MD5 RFC1321 向量）。
+        协议引擎由 Rust 实现（proto.rs）并通过 14 项自检（SLIP 编解码、ROM 帧 <code>&lt;BBHI&gt;</code>、XOR 校验 0xEF、芯片 IMAGE_CHIP_ID 映射、ESP-IDF 分区解析、MD5 RFC1321 向量）。
         芯片常量核对自 esptool 源码；引脚/特性为乐鑫官方文档值，见「各系列引脚参考」。
       </div>
     </section>
@@ -398,7 +407,7 @@
     <section class="view" id="view-identify">
       <div class="kicker">认识你的芯片</div>
       <h1>设备识别</h1>
-      <p class="dek">读取芯片系列、封装、版本、MAC、Flash 容量与特性。ROM 直连走 esp-proto.js 协议；更稳妥的一键识别用 esptool 命令（点复制后在终端跑）。</p>
+      <p class="dek">读取芯片系列、封装、版本、MAC、Flash 容量与特性。ROM 直连由 Rust 协议引擎（proto.rs）解析；更稳妥的一键识别用 esptool 命令（点复制后在终端跑）。</p>
       <div class="notice warn">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
         <div><b>ROM 直连识别标注为「需上板实测」</b>本机当前未插设备，故 ROM 握手路径未在真机验证；协议层已过单元测试。上板前推荐用下方 esptool 命令（权威、稳）。</div>
@@ -618,7 +627,7 @@
     <section class="view" id="view-modules">
       <div class="kicker">外设 · Peripherals</div>
       <h1>模块接 ESP32：兼容性 + 调试</h1>
-      <p class="dek">ESP32 接麦克风、喇叭、温湿度等模块时，关键就两件事：<b>模块能不能接</b>（接口 / 电压 / 引脚 / 驱动）和<b>接上不工作怎么查</b>。浏览器无法直接驱动挂在 ESP32 总线上的模块，所以「调试」走三条路：兼容性对照、模块日志诊断、自检代码。</p>
+      <p class="dek">ESP32 接麦克风、喇叭、温湿度等模块时，关键就两件事：<b>模块能不能接</b>（接口 / 电压 / 引脚 / 驱动）和<b>接上不工作怎么查</b>。桌面端不直接驱动挂在 ESP32 总线上的模块，所以「调试」走三条路：兼容性对照、模块日志诊断、自检代码。</p>
 
       <h2>外设模块兼容性矩阵</h2>
       <p class="dim" style="font-size:12px;margin:0 0 6px">数值为模块数据手册典型值；I2C/I2S/模拟引脚均可配置，选空闲 GPIO 并避开 strapping（见「各系列引脚参考」）。</p>
@@ -656,25 +665,52 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     </section>
   </main>
 </div>
-<script src="esp-proto.js"></script>
+<div id="portModal" class="modal">
+  <div class="modal-box">
+    <h3>选择串口设备（115200 波特率）</h3>
+    <div id="portList"></div>
+    <div class="modal-foot"><button class="btn" id="portCancel">取消</button></div>
+  </div>
+</div>
 <script>
 (function () {
   "use strict";
-  var P = window.EspProto;
-  var state = { view: "overview", connected: false, demo: false, port: null, reader: null, logLines: [], paused: false, chip: null };
+  // 页面只做 DOM 渲染：协议引擎、芯片/模块知识库、日志诊断、命令生成、串口 I/O 全部在 Rust 后端。
+  var T = window.__TAURI__ || null;
+  var invoke = T && T.core ? T.core.invoke : null;
+  var listen = T && T.event ? T.event.listen : null;
+
+  var state = { view: "overview", connected: false, demo: false, portPath: null, logLines: [], paused: false, chip: null };
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
+  // 由 Rust get_static_data() 填充
+  var CHIPS = {};
+  var CHIP_ORDER = [];
+  var MODULES = [];
+  var MOD_CATS = ["全部"];
+  var SELF_CHECK = { passed: 0, total: 0 };
+
+  function errMsg(e) {
+    if (typeof e === "string") return e;
+    if (e && e.message) return e.message;
+    try { return JSON.stringify(e); } catch (_) { return String(e); }
+  }
+
   // ---------- 导航 ----------
+  function gotoView(v) {
+    var item = document.querySelector('#nav .nav-item[data-view="' + v + '"]');
+    if (!item) return;
+    $$("#nav .nav-item").forEach(function (n) { n.classList.remove("active"); });
+    item.classList.add("active");
+    $$(".view").forEach(function (s) { s.classList.remove("active"); });
+    var el = $("#view-" + v);
+    if (el) el.classList.add("active");
+    state.view = v;
+  }
   $$("#nav .nav-item").forEach(function (item) {
     item.addEventListener("click", function () {
-      var v = item.getAttribute("data-view");
-      $$("#nav .nav-item").forEach(function (n) { n.classList.remove("active"); });
-      item.classList.add("active");
-      $$(".view").forEach(function (s) { s.classList.remove("active"); });
-      var el = $("#view-" + v);
-      if (el) el.classList.add("active");
-      state.view = v;
+      gotoView(item.getAttribute("data-view"));
     });
   });
 
@@ -749,39 +785,21 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
   }
   buildBreadboard();
 
-  // ---------- 外设模块 ----------
-  var MODULES = [
-    ["音频输入","INMP441","I2S","3.3V","SCK/WS/SD","I2S std","数字麦，3 线；避 strapping 脚"],
-    ["音频输入","MAX9814","模拟 ADC","3.3–5V","1×ADC","ADC","模拟麦带 AGC；接 ADC 引脚"],
-    ["音频输入","MSM261","I2S","3.3V","SCK/WS/SD","I2S std","同 INMP441"],
-    ["音频输出","MAX98357A","I2S","3.3–5V","BCLK/LRC/DIN","I2S std","I2S 功放，直推小喇叭"],
-    ["音频输出","TM8211","I2S DAC","3.3–5V","BCK/WS/DIN","I2S","I2S 转模拟输出"],
-    ["音频输出","PAM8403","模拟","5V","DAC/PWM→功放","LEDC/DAC","需 DAC/PWM + 功放，5V 供电"],
-    ["温湿度","DHT22 / AM2302","1-wire 单 GPIO","3.3–5V","1×GPIO","bit-bang","需 10k 上拉；时序敏感"],
-    ["温湿度","AHT20","I2C","3.3V","SDA/SCL","I2C 0x38","地址 0x38"],
-    ["温湿度","SHT30 / SHT31","I2C","3.3V","SDA/SCL","I2C 0x44/45","地址 0x44/0x45"],
-    ["温湿度","BME280","I2C / SPI","3.3V","SDA/SCL","I2C 0x76/77","温湿气压；0x76/0x77"],
-    ["温湿度","DS18B20","1-wire 单 GPIO","3.3–5V","1×GPIO","1-wire","4.7k 上拉"],
-    ["显示","SSD1306 OLED","I2C","3.3V","SDA/SCL","u8g2/esp_lcd","128×64；地址 0x3C/0x3D"],
-    ["显示","SH1106","I2C / SPI","3.3V","SDA/SCL","u8g2","132×64"],
-    ["显示","ST7789","SPI","3.3V","SCK/MOSI/CS/DC/RST","esp_lcd","彩屏，需 SPI 多脚"],
-    ["运动/IMU","MPU6050","I2C","3.3V","SDA/SCL","I2C 0x68/69","六轴；地址 0x68/0x69"],
-    ["运动/IMU","BMI160","I2C / SPI","3.3V","SDA/SCL","I2C","六轴"],
-    ["其他","WS2812 / NeoPixel","单 GPIO","5V（数据或需电平转换）","1×GPIO","RMT/led_strip","5V 供电；3.3V 数据偶尔不稳"],
-    ["其他","RC522 RFID","SPI","3.3V","SCK/MOSI/MISO/CS","SPI","13.56MHz"]
-  ];
+  // ---------- 外设模块（兼容性矩阵数据来自 Rust） ----------
   function renderModules(cat) {
     var t = document.querySelector("#modTable"); if (!t) return;
-    var rows = MODULES.filter(function (m) { return cat === "全部" || m[0] === cat; });
+    var rows = MODULES.filter(function (m) { return cat === "全部" || m.category === cat; });
     var h = "<thead><tr><th>分类</th><th>模块</th><th>接口</th><th>电压</th><th>ESP32 引脚</th><th>驱动 / 库</th><th>注意 / 兼容</th></tr></thead><tbody>";
     rows.forEach(function (m) {
-      h += "<tr><td><span class='tag'>" + m[0] + "</span></td><td class=\"mono\">" + m[1] + "</td><td><span class=\"tag info\">" + m[2] + "</span></td><td class=\"mono\">" + m[3] + "</td><td class=\"mono\">" + m[4] + "</td><td class=\"mono\">" + m[5] + "</td><td>" + m[6] + "</td></tr>";
+      h += "<tr><td><span class='tag'>" + escapeHtml(m.category) + "</span></td><td class=\"mono\">" + escapeHtml(m.name) + "</td><td><span class=\"tag info\">" + escapeHtml(m.interface) + "</span></td><td class=\"mono\">" + escapeHtml(m.voltage) + "</td><td class=\"mono\">" + escapeHtml(m.pins) + "</td><td class=\"mono\">" + escapeHtml(m.driver) + "</td><td>" + escapeHtml(m.note) + "</td></tr>";
     });
     t.innerHTML = h + "</tbody>";
   }
-  var MOD_CATS = ["全部","音频输入","音频输出","温湿度","显示","运动/IMU","其他"];
-  var mf = document.querySelector("#modFilter");
-  if (mf) {
+  var modFilterBuilt = false;
+  function buildModFilter() {
+    var mf = document.querySelector("#modFilter");
+    if (!mf || modFilterBuilt) return;
+    modFilterBuilt = true;
     MOD_CATS.forEach(function (c, i) {
       var b = document.createElement("button");
       b.className = "lv" + (i === 0 ? " on" : "");
@@ -794,43 +812,22 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
       mf.appendChild(b);
     });
   }
-  renderModules("全部");
 
-  // 模块日志诊断
-  var MOD_SUBSYS = [
-    { name: "I2C 总线", re: /i2c/i, hint: "I2C 异常(NACK/超时)：查 SDA/SCL 接线、4.7k 上拉、器件地址、3.3V 供电" },
-    { name: "音频 I2S/Codec", re: /i2s|audio|codec|es8311|max98357|inmp441|msm261|nau88|es7210/i, hint: "音频链路异常：查 I2S BCLK/WS/DIN 接线、时钟配置、codec 初始化" },
-    { name: "显示", re: /ssd1306|sh1106|st7789|lcd|display|oled|panel/i, hint: "显示初始化失败：查 I2C/SPI 接线、地址(0x3C)、驱动型号匹配" },
-    { name: "传感器/IMU", re: /dht|aht|sht|bme|bmp|sensor|mpu|imu|temp|humid|imu6050/i, hint: "传感器读取异常：查接线、上拉、地址、供电、采样时序" },
-    { name: "Wi-Fi/网络", re: /wifi|80211|netif|tcpip|dhcp/i, hint: "网络异常：查 SSID/密码、信号强度、DHCP" },
-    { name: "蓝牙 BLE", re: /\bbt\b|\bble\b|nimble|bluedroid/i, hint: "蓝牙异常：查天线、供电、协议栈配置" },
-    { name: "Flash/PSRAM", re: /flash|psram|spiram|spi_flash/i, hint: "存储异常：查 flash 型号/容量配置、PSRAM 初始化" }
-  ];
-  function analyzeModules(lines) {
-    var groups = {};
-    MOD_SUBSYS.forEach(function (s) { groups[s.name] = { def: s, count: 0, errors: [] }; });
-    (lines || []).forEach(function (raw) {
-      var line = (typeof raw === "string") ? raw : (raw && (raw.line || raw.msg || raw.text)) || "";
-      if (!line) return;
-      MOD_SUBSYS.forEach(function (s) {
-        if (s.re.test(line)) {
-          groups[s.name].count++;
-          var isErr = /\bE \(/.test(line) || /NACK|FAIL|fail|timeout|error|无法|失败|not found|no such/i.test(line);
-          if (isErr && groups[s.name].errors.length < 6) groups[s.name].errors.push(line.trim());
-        }
-      });
-    });
-    return groups;
+  // 模块日志诊断（分类与错误提取由 Rust analyze_modules 完成）
+  function analyzeAndRender(lines) {
+    if (!invoke) return Promise.resolve();
+    return invoke("analyze_modules", { lines: lines }).then(renderDiag)
+      .catch(function (e) { appendLog("E", "日志诊断失败：" + errMsg(e)); });
   }
   function renderDiag(groups) {
     var dh = "", ih = "", anyGroup = 0;
-    MOD_SUBSYS.forEach(function (s) {
-      var g = groups[s.name];
-      dh += "<div class=\"modcard" + (g.count ? "" : " zero") + "\"><div class=\"mn\"><span class=\"tag\">" + s.name + "</span></div><div class=\"mc\">" + g.count + " 条</div><div class=\"me" + (g.errors.length ? " err" : "") + "\">错误 " + g.errors.length + " 条</div></div>";
-      if (g.errors.length) {
+    (groups || []).forEach(function (g) {
+      var errs = g.errors || [];
+      dh += "<div class=\"modcard" + (g.count ? "" : " zero") + "\"><div class=\"mn\"><span class=\"tag\">" + g.name + "</span></div><div class=\"mc\">" + g.count + " 条</div><div class=\"me" + (errs.length ? " err" : "") + "\">错误 " + errs.length + " 条</div></div>";
+      if (errs.length) {
         anyGroup++;
-        ih += "<div class=\"modissue\"><div class=\"mgh\"><span class=\"tag\">" + s.name + "</span><span class=\"hint\">↳ " + s.hint + "</span></div>";
-        g.errors.forEach(function (e) { ih += "<div class=\"mline\">" + e.replace(/</g, "&lt;") + "</div>"; });
+        ih += "<div class=\"modissue\"><div class=\"mgh\"><span class=\"tag\">" + g.name + "</span><span class=\"hint\">↳ " + g.hint + "</span></div>";
+        errs.forEach(function (e) { ih += "<div class=\"mline\">" + escapeHtml(e) + "</div>"; });
         ih += "</div>";
       }
     });
@@ -838,15 +835,16 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     document.querySelector("#modIssues").innerHTML = anyGroup ? ih : "<div class=\"modempty\">暂无模块相关错误。连接设备后点「分析当前日志」，或导入一份日志文件。</div>";
   }
   var mab = document.querySelector("#modAnalyzeBtn");
-  if (mab) mab.addEventListener("click", function () { renderDiag(analyzeModules(state.logLines || [])); });
+  if (mab) mab.addEventListener("click", function () {
+    analyzeAndRender(state.logLines.map(function (l) { return l.msg; }));
+  });
   var mfile = document.querySelector("#modFile");
   if (mfile) mfile.addEventListener("change", function (e) {
     var f = e.target.files[0]; if (!f) return;
     var r = new FileReader();
-    r.onload = function () { renderDiag(analyzeModules(String(r.result).split(/\r?\n/))); };
+    r.onload = function () { analyzeAndRender(String(r.result).split(/\r?\n/)); };
     r.readAsText(f);
   });
-  renderDiag(analyzeModules(state.logLines || []));
 
   // ---------- 连接状态 ----------
   function setConn(kind, text) {
@@ -937,84 +935,116 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   });
 
-  // ---------- Web Serial ----------
+  // ---------- 串口（Rust 后端 serial.rs） ----------
+  var unlistenLine = null, unlistenClosed = null;
+
+  function ensureListeners() {
+    if (!listen) return Promise.resolve();
+    var ps = [];
+    if (!unlistenLine) {
+      ps.push(listen("serial-line", function (ev) {
+        var p = ev.payload || {};
+        appendLog(p.lv || "I", p.msg || "");
+      }).then(function (un) { unlistenLine = un; }));
+    }
+    if (!unlistenClosed) {
+      ps.push(listen("serial-closed", function (ev) {
+        appendLog("E", typeof ev.payload === "string" ? ev.payload : errMsg(ev.payload));
+        var was = state.connected;
+        state.connected = false;
+        state.portPath = null;
+        setConn("none", "未连接");
+        if (was) appendLog("I", "串口已断开。");
+      }).then(function (un) { unlistenClosed = un; }));
+    }
+    return Promise.all(ps);
+  }
+
   $("#connectBtn").addEventListener("click", function () {
     if (state.connected) { disconnect(); return; }
-    connect();
+    pickAndConnect();
   });
-  function connect() {
-    if (!("serial" in navigator)) {
-      appendLog("E", "当前浏览器不支持 Web Serial。请用 Chrome/Edge 89+ 并以 http://localhost 或 https 打开。");
-      alert("此浏览器/环境不支持 Web Serial。\n\n请用 Chrome 或 Edge 89+ 打开本页（file:// 通常可用；若不可用，用 `python3 -m http.server` 起本地服务后走 http://localhost）。\n\n烧录、识别、引脚参考、分区解析在无 Web Serial 时仍完全可用。");
-      return;
-    }
-    navigator.serial.requestPort().then(function (port) {
-      state.port = port;
-      return port.open({ baudRate: 115200 });
-    }).then(function () {
-      state.connected = true; state.demo = false;
-      setConn("live", "已连接 · 115200");
-      appendLog("I", "串口已连接，波特率 115200。");
-      readLoop();
-    }).catch(function (e) {
-      appendLog("E", "连接失败/已取消：" + (e && e.message ? e.message : e));
+
+  function pickAndConnect() {
+    if (!invoke) { appendLog("E", "串口功能需要 Rust 后端：请在桌面端（npm run dev / .app）里运行。"); return; }
+    invoke("serial_list").then(function (ports) {
+      if (!ports || !ports.length) { appendLog("E", "未发现串口设备。请插上 ESP32 后重试。"); gotoView("serial"); return; }
+      showPortPicker(ports);
+    }).catch(function (e) { appendLog("E", "枚举串口失败：" + errMsg(e)); gotoView("serial"); });
+  }
+
+  function hex4(n) { return ("0000" + Number(n).toString(16).toUpperCase()).slice(-4); }
+
+  function showPortPicker(ports) {
+    var modal = document.querySelector("#portModal");
+    var list = document.querySelector("#portList");
+    if (!modal || !list) return;
+    list.innerHTML = ports.map(function (p, i) {
+      var bits = [];
+      if (p.vid != null && p.pid != null) bits.push("VID:PID " + hex4(p.vid) + ":" + hex4(p.pid));
+      if (p.kind && p.kind !== "usb") bits.push(p.kind);
+      if (p.product) bits.push(p.product);
+      if (p.manufacturer) bits.push(p.manufacturer);
+      if (p.serialNumber) bits.push("SN " + p.serialNumber);
+      return '<button class="pitem" data-i="' + i + '"><span class="mono">' + escapeHtml(p.path) + '</span><span class="pmuted">' + escapeHtml(bits.join(" · ")) + "</span></button>";
+    }).join("");
+    modal.classList.add("show");
+    Array.prototype.forEach.call(list.children, function (btn) {
+      btn.addEventListener("click", function () {
+        var p = ports[+btn.getAttribute("data-i")];
+        modal.classList.remove("show");
+        if (p) openPort(p.path);
+      });
     });
   }
+  var pcancel = document.querySelector("#portCancel");
+  if (pcancel) pcancel.addEventListener("click", function () {
+    var m = document.querySelector("#portModal"); if (m) m.classList.remove("show");
+  });
+
+  function openPort(path) {
+    if (!invoke) return;
+    ensureListeners().then(function () {
+      return invoke("serial_open", { path: path, baudRate: 115200 });
+    }).then(function () {
+      if (state.demo) stopDemo();
+      state.connected = true;
+      state.portPath = path;
+      setConn("live", "已连接 · 115200");
+      appendLog("I", "串口已连接：" + path + " @ 115200。");
+    }).catch(function (e) { appendLog("E", "连接失败：" + errMsg(e)); });
+  }
+
   function disconnect() {
     state.connected = false;
-    try { if (state.reader) state.reader.cancel(); } catch (e) {}
-    try { if (state.port) state.port.close(); } catch (e) {}
-    state.reader = null; state.port = null;
+    state.portPath = null;
+    if (invoke) invoke("serial_close").catch(function () {});
     setConn("none", "未连接");
     appendLog("I", "串口已断开。");
   }
-  function readLoop() {
-    if (!state.port || !state.port.readable) return;
-    var dec = new TextDecoder();
-    state.reader = state.port.readable.getReader();
-    (function pump() {
-      state.reader.read().then(function (r) {
-        if (r.done) return;
-        var text = dec.decode(r.value);
-        text.split(/\r?\n/).forEach(function (line) { if (line) appendLog(classify(line), line); });
-        pump();
-      }).catch(function () {});
-    })();
-  }
-  function classify(line) {
-    if (/\bE \(/.test(line) || /\bERROR\b|E \(\d+\)/.test(line)) return "E";
-    if (/\bW \(/.test(line) || /\bWARN\w*\b/.test(line)) return "W";
-    if (/\bD \(/.test(line) || /\bDEBUG\b/.test(line)) return "D";
-    return "I";
+
+  function writeBytes(bytes) {
+    return invoke("serial_write", { data: Array.prototype.slice.call(bytes) });
   }
 
   // 发送
   function send(text) {
     if (state.demo) { appendLog("I", "> " + text + "   (演示模式，未真实下发)"); return; }
-    if (!state.connected || !state.port || !state.port.writable) { appendLog("W", "未连接串口，无法发送。"); return; }
-    var w = state.port.writable.getWriter();
-    w.write(new TextEncoder().encode(text + "\r\n")).then(function () { w.releaseLock(); })
-      .catch(function (e) { appendLog("E", "发送失败：" + e.message); });
+    if (!state.connected) { appendLog("W", "未连接串口，无法发送。"); return; }
+    writeBytes(new TextEncoder().encode(text + "\r\n"))
+      .catch(function (e) { appendLog("E", "发送失败：" + errMsg(e)); });
   }
   $("#sendBtn").addEventListener("click", function () { var v = $("#sendInput").value; if (v) { send(v); $("#sendInput").value = ""; } });
   $("#sendInput").addEventListener("keydown", function (e) { if (e.key === "Enter") { var v = this.value; if (v) { send(v); this.value = ""; } } });
   $("#sendCtrlC").addEventListener("click", function () {
     if (state.demo) { appendLog("I", "> ^C   (演示)"); return; }
-    if (state.connected && state.port && state.port.writable) {
-      var w = state.port.writable.getWriter();
-      w.write(new Uint8Array([0x03])).then(function () { w.releaseLock(); });
-    }
+    if (state.connected) writeBytes([0x03]).catch(function (e) { appendLog("E", "发送失败：" + errMsg(e)); });
   });
   $("#resetBtn").addEventListener("click", function () {
     if (state.demo) { appendLog("I", "> 复位设备 (演示)"); return; }
-    if (state.port && state.port.setSignals) {
-      state.port.setSignals({ dataTerminalReady: false, requestToSend: true }).then(function () {
-        return new Promise(function (r) { setTimeout(r, 100); });
-      }).then(function () {
-        return state.port.setSignals({ dataTerminalReady: true, requestToSend: false });
-      }).then(function () { appendLog("I", "已触发设备复位。"); })
-        .catch(function (e) { appendLog("E", "复位失败：" + e.message); });
-    } else { appendLog("W", "当前连接不支持 DTR/RTS 复位。"); }
+    if (!state.connected) { appendLog("W", "未连接串口。"); return; }
+    invoke("serial_reset").then(function () { appendLog("I", "已触发设备复位。"); })
+      .catch(function (e) { appendLog("E", "复位失败：" + errMsg(e)); });
   });
 
   // ---------- 演示模式 ----------
@@ -1027,18 +1057,20 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     state.demo = true;
     setConn("demo", "演示模式");
     $("#demoBtn").textContent = "退出演示";
-    var db=document.querySelector("#demoBar"); if(db) db.style.display="block";
-    var cb=document.querySelector("#connectBtn"); if(cb) cb.title="演示模式中，点击将尝试连接真实串口";
+    var db = document.querySelector("#demoBar"); if (db) db.style.display = "block";
+    var cb = document.querySelector("#connectBtn"); if (cb) cb.title = "演示模式中，点击将尝试连接真实串口";
     state.logLines = [];
     renderLog();
     appendLog("I", "=== 演示模式：模拟 ESP32-C3（FoloToy AI Passport）启动日志 ===");
-    var demoChip = P.CHIPS.esp32c3;
-    state.chip = demoChip;
-    renderIdentify({
-      chip: demoChip, mac: "48:F6:EE:54:3B:E8", crystal: "40 MHz",
-      flash: "8 MB (GD)", rev: "v0.3", pkg: "ESP32-C3 (QFN32)",
-      features: ["Wi-Fi", "BT 5 (LE)", "Single Core", "160MHz", "Embedded Flash 8MB (GD)"],
-    });
+    var demoChip = CHIPS.esp32c3;
+    if (demoChip) {
+      state.chip = demoChip;
+      renderIdentify({
+        chip: demoChip, mac: "48:F6:EE:54:3B:E8", crystal: "40 MHz",
+        flash: "8 MB (GD)", rev: "v0.3", pkg: "ESP32-C3 (QFN32)",
+        features: ["Wi-Fi", "BT 5 (LE)", "Single Core", "160MHz", "Embedded Flash 8MB (GD)"],
+      });
+    }
     var boot = [
       ["I", "ESP-ROM:esp32c3-api1-20210207"],
       ["I", "Build:Feb  7 2021"],
@@ -1066,17 +1098,14 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
       appendLog(boot[i][0], boot[i][1]); i++;
     }, 260);
     // 切到串口台看演示
-    $$("#nav .nav-item").forEach(function (n) { n.classList.remove("active"); });
-    $('#nav .nav-item[data-view="serial"]').classList.add("active");
-    $$(".view").forEach(function (s) { s.classList.remove("active"); });
-    $("#view-serial").classList.add("active");
+    gotoView("serial");
   }
   function stopDemo() {
     state.demo = false; clearInterval(demoTimer);
     setConn("none", "未连接");
     $("#demoBtn").textContent = "演示模式";
-    var db2=document.querySelector("#demoBar"); if(db2) db2.style.display="none";
-    var cb2=document.querySelector("#connectBtn"); if(cb2) cb2.title="";
+    var db2 = document.querySelector("#demoBar"); if (db2) db2.style.display = "none";
+    var cb2 = document.querySelector("#connectBtn"); if (cb2) cb2.title = "";
   }
 
   // ---------- 设备识别渲染 ----------
@@ -1097,12 +1126,13 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     return '<div class="stat"><div class="k">' + k + '</div><div class="v" style="font-size:18px;">' + v + '</div><div class="sub">' + (sub || "") + "</div></div>";
   }
 
-  // ---------- 总览 stats ----------
+  // ---------- 总览 stats（自检数字来自 Rust proto::self_check） ----------
   function renderOverview() {
-    var chips = Object.keys(P.CHIPS).length;
+    var chips = CHIP_ORDER.length;
+    var sc = SELF_CHECK;
     $("#overviewStats").innerHTML =
       statCell2("支持系列", chips, "S3 / C3 / C6 / 经典", "个") +
-      statCell2("协议测试", "14/14", "单元测试全通过", "项") +
+      statCell2("协议测试", sc.passed + "/" + sc.total, sc.passed === sc.total ? "Rust 自检全通过" : "Rust 自检有失败", "项") +
       statCell2("USB-Serial-JTAG", "303A:1001", "C3/S3/C6 直连免拆", "") +
       statCell2("调试链路", "6", "识别→日志→烧录→备份→分区→JTAG", "段");
   }
@@ -1110,18 +1140,22 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     return '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + (unit ? "<small>" + unit + "</small>" : "") + '</div><div class="sub">' + sub + "</div></div>";
   }
 
-  // ---------- 命令生成 ----------
+  // ---------- 命令生成（全部走 Rust cmdgen.rs） ----------
   function portVal() { return $("#flashPort") ? $("#flashPort").value : "/dev/cu.usbmodemXXXX"; }
   function genFlash() {
+    if (!invoke) return;
     var e = function (id) { return ($("#" + id) || {}).value; };
-    var cmd = "esptool --port " + e("flashPort") + " --before default_reset --after hard_reset write_flash" +
-      " --flash_mode " + e("flashMode") + " --flash_freq " + e("flashFreq") + " --flash_size " + e("flashSize") +
-      " " + e("flashOffset") + " " + e("flashBin");
-    $("#cmdFlash").textContent = cmd;
+    invoke("build_flash_cmd", {
+      port: e("flashPort"), flashMode: e("flashMode"), flashFreq: e("flashFreq"),
+      flashSize: e("flashSize"), offset: e("flashOffset"), bin: e("flashBin"),
+    }).then(function (cmd) { $("#cmdFlash").textContent = cmd; })
+      .catch(function (err) { $("#cmdFlash").textContent = "生成失败：" + errMsg(err); });
   }
   function genRead() {
-    var cmd = "esptool --port " + portVal() + " read_flash " + $("#readAddr").value + " " + $("#readSize").value + " " + $("#readOut").value;
-    $("#cmdRead").textContent = cmd;
+    if (!invoke) return;
+    invoke("build_read_cmd", { port: portVal(), addr: $("#readAddr").value, size: $("#readSize").value, out: $("#readOut").value })
+      .then(function (cmd) { $("#cmdRead").textContent = cmd; })
+      .catch(function (err) { $("#cmdRead").textContent = "生成失败：" + errMsg(err); });
   }
   ["flashPort", "flashBin", "flashOffset", "flashFreq", "flashMode", "flashSize", "readAddr", "readSize", "readOut"].forEach(function (id) {
     var el = $("#" + id);
@@ -1129,50 +1163,43 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
     if (el) el.addEventListener("change", function () { genFlash(); genRead(); updateIdCmds(); });
   });
   function updateIdCmds() {
-    var p = portVal();
-    $("#cmdChipId").textContent = "esptool --port " + p + " chip_id";
-    $("#cmdFlashId").textContent = "esptool --port " + p + " flash_id";
-    $("#cmdReadMac").textContent = "esptool --port " + p + " read_mac";
-    $("#cmdErase").textContent = "esptool --port " + p + " erase_flash";
-    $("#cmdVerify").textContent = "esptool --port " + p + " verify_flash --diff=yes 0x20000 firmware.bin";
+    if (!invoke) return;
+    invoke("build_ident_cmds", { port: portVal() }).then(function (c) {
+      $("#cmdChipId").textContent = c.chipId;
+      $("#cmdFlashId").textContent = c.flashId;
+      $("#cmdReadMac").textContent = c.readMac;
+      $("#cmdErase").textContent = c.eraseFlash;
+      $("#cmdVerify").textContent = c.verifyFlash;
+    }).catch(function (e) { appendLog("E", "命令生成失败：" + errMsg(e)); });
   }
 
   // ---------- JTAG/GDB 命令 ----------
   function genJtag() {
+    if (!invoke) return;
     var chipKey = $("#jtagChip").value;
-    var chip = P.CHIPS[chipKey];
     var probe = $("#jtagProbe").value;
-    var oc, gdb;
-    if (probe === "builtin") {
-      oc = "openocd -f board/" + chip.openocd;
-    } else {
-      oc = "openocd -f interface/ftdi/esp_ftdi.cfg -f target/" + chip.openocd.replace("-builtin", "") ;
-    }
-    var toolchain = chipKey === "esp32s3" ? "xtensa-esp32s3-elf-gdb" : "riscv32-esp-elf-gdb";
-    if (chipKey === "esp32") toolchain = "xtensa-esp32-elf-gdb";
-    gdb = toolchain + ' build/firmware.elf -ex "target remote :3333" -ex "monitor reset halt" -ex "break app_main" -ex "continue"';
-    $("#cmdOpenOCD").textContent = oc;
-    $("#cmdGDB").textContent = gdb;
-    // 下载模式步骤
-    var boot = chip.bootPin;
-    var steps =
-      '<div class="step"><div class="n">1</div><div class="txt"><b>按住 BOOT</b><span class="muted">GPIO' + boot + ' 拉低进下载模式</span></div></div>' +
-      '<div class="step"><div class="n">2</div><div class="txt"><b>点按 RESET / EN</b><span class="muted">保持 BOOT 按住</span></div></div>' +
-      '<div class="step"><div class="n">3</div><div class="txt"><b>松开 BOOT</b><span class="muted">看到 ESP-ROM 标识即进入 Bootloader</span></div></div>' +
-      '<div class="step"><div class="n">4</div><div class="txt"><b>Strapping 引脚</b><span class="muted">GPIO' + chip.strapping.join(" / GPIO") + '（上下电需注意电平）</span></div></div>';
-    $("#bootSteps").innerHTML = steps;
+    invoke("build_jtag_cmds", { chipKey: chipKey, probe: probe }).then(function (r) {
+      $("#cmdOpenOCD").textContent = r.openocd;
+      $("#cmdGDB").textContent = r.gdb;
+      var html = "";
+      (r.steps || []).forEach(function (s, i) {
+        html += '<div class="step"><div class="n">' + (i + 1) + '</div><div class="txt"><b>' + escapeHtml(s.title) + '</b><span class="muted">' + escapeHtml(s.detail) + "</span></div></div>";
+      });
+      $("#bootSteps").innerHTML = html;
+    }).catch(function (e) { $("#cmdOpenOCD").textContent = "生成失败：" + errMsg(e); });
   }
   ["jtagChip", "jtagProbe"].forEach(function (id) { $("#" + id).addEventListener("change", genJtag); });
 
-  // ---------- 分区表 ----------
+  // ---------- 分区表（解析走 Rust proto.rs） ----------
   $("#partFile").addEventListener("change", function (e) {
     var f = e.target.files[0];
     if (!f) return;
     var fr = new FileReader();
     fr.onload = function () {
-      var bytes = new Uint8Array(fr.result);
-      var res = P.parsePartitionTable(bytes);
-      renderPartitions(res, f.name);
+      var bytes = Array.prototype.slice.call(new Uint8Array(fr.result).slice(0, 0xC00));
+      if (!invoke) { renderPartitions({ base: 0x8000, entries: [] }, f.name); return; }
+      invoke("parse_partition_table", { data: bytes }).then(function (res) { renderPartitions(res, f.name); })
+        .catch(function () { renderPartitions({ base: 0x8000, entries: [] }, f.name); });
     };
     fr.readAsArrayBuffer(f);
   });
@@ -1198,7 +1225,8 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
 
   // ---------- 参考表 ----------
   function renderReference() {
-    var order = ["esp32s3", "esp32c3", "esp32c6", "esp32"];
+    var order = CHIP_ORDER;
+    if (!order.length) return;
     var caps = [
       ["架构", function (c) { return c.arch; }],
       ["CPU 主频", function (c) { return c.cpu; }],
@@ -1209,49 +1237,65 @@ print([hex(a) for a in i2c.scan()])   # 例: [&#39;0x38&#39;, &#39;0x3c&#39;]</s
       ["内置 USB-JTAG", function (c) { return c.usbSerialJtag ? "✓" : "✗"; }],
       ["IMAGE_CHIP_ID", function (c) { return c.imageId + " (0x" + c.imageId.toString(16) + ")"; }],
     ];
-    var head = "<thead><tr><th>参数</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead>";
+    var head = "<thead><tr><th>参数</th>" + order.map(function (k) { return "<th>" + CHIPS[k].name + "</th>"; }).join("") + "</tr></thead>";
     var body = "<tbody>" + caps.map(function (row) {
-      return "<tr><td class='muted'>" + row[0] + "</td>" + order.map(function (k) { return "<td class='mono'>" + row[1](P.CHIPS[k]) + "</td>"; }).join("") + "</tr>";
+      return "<tr><td class='muted'>" + row[0] + "</td>" + order.map(function (k) { return "<td class='mono'>" + row[1](CHIPS[k]) + "</td>"; }).join("") + "</tr>";
     }).join("") + "</tbody>";
     $("#capTable").innerHTML = head + body;
 
     // JTAG 引脚
     var jrows = ["tms", "tck", "tdo", "tdi"].map(function (sig) {
       return "<tr><td class='muted'>" + sig.toUpperCase() + "</td>" + order.map(function (k) {
-        return "<td class='mono'><span class='pin'>GPIO" + P.CHIPS[k].jtagPins[sig] + "</span></td>";
+        return "<td class='mono'><span class='pin'>GPIO" + CHIPS[k].jtagPins[sig] + "</span></td>";
       }).join("") + "</tr>";
     }).join("");
-    $("#jtagTable").innerHTML = "<thead><tr><th>JTAG 信号</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + jrows + "</tbody>";
+    $("#jtagTable").innerHTML = "<thead><tr><th>JTAG 信号</th>" + order.map(function (k) { return "<th>" + CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + jrows + "</tbody>";
 
     // USB 引脚
     var urows = ["dp", "dn"].map(function (sig) {
       return "<tr><td class='muted'>" + (sig === "dp" ? "D+" : "D-") + "</td>" + order.map(function (k) {
-        var p = P.CHIPS[k].usbPins;
+        var p = CHIPS[k].usbPins;
         return "<td class='mono'>" + (p ? "<span class='pin'>GPIO" + p[sig] + "</span>" : "<span class='dim'>无</span>") + "</td>";
       }).join("") + "</tr>";
     }).join("");
-    $("#usbTable").innerHTML = "<thead><tr><th>USB 信号</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + urows + "</tbody>";
+    $("#usbTable").innerHTML = "<thead><tr><th>USB 信号</th>" + order.map(function (k) { return "<th>" + CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + urows + "</tbody>";
 
     // strapping
-    var srows = "<tr><td class='muted'>BOOT 引脚</td>" + order.map(function (k) { return "<td class='mono'><span class='pin'>GPIO" + P.CHIPS[k].bootPin + "</span></td>"; }).join("") + "</tr>" +
+    var srows = "<tr><td class='muted'>BOOT 引脚</td>" + order.map(function (k) { return "<td class='mono'><span class='pin'>GPIO" + CHIPS[k].bootPin + "</span></td>"; }).join("") + "</tr>" +
       "<tr><td class='muted'>Strapping</td>" + order.map(function (k) {
-        return "<td class='mono'>" + P.CHIPS[k].strapping.map(function (g) { return "<span class='pin' style='margin:2px;display:inline-block;'>GPIO" + g + "</span>"; }).join(" ") + "</td>";
+        return "<td class='mono'>" + CHIPS[k].strapping.map(function (g) { return "<span class='pin' style='margin:2px;display:inline-block;'>GPIO" + g + "</span>"; }).join(" ") + "</td>";
       }).join("") + "</tr>";
-    $("#strapTable").innerHTML = "<thead><tr><th>项</th>" + order.map(function (k) { return "<th>" + P.CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + srows + "</tbody>";
+    $("#strapTable").innerHTML = "<thead><tr><th>项</th>" + order.map(function (k) { return "<th>" + CHIPS[k].name + "</th>"; }).join("") + "</tr></thead><tbody>" + srows + "</tbody>";
   }
 
   // ---------- 初始化 ----------
-  renderOverview();
-  renderReference();
-  genFlash(); genRead(); genJtag(); updateIdCmds();
-
-  // Web Serial 可用性提示
-  if (!("serial" in navigator)) {
-    setTimeout(function () {
-      $("#connDot").className = "dot demo";
-      $("#connText").textContent = "无 Web Serial";
-    }, 100);
+  function initStatic() {
+    if (!invoke) {
+      setTimeout(function () {
+        var dot = $("#connDot"); if (dot) dot.className = "dot demo";
+        var ct = $("#connText"); if (ct) ct.textContent = "需桌面端";
+      }, 100);
+      appendLog("E", "未检测到 Tauri 运行时：在普通浏览器里打开只能看界面；串口、协议引擎、命令生成都需要 Rust 后端（npm run dev 或运行打包后的 .app）。");
+      return Promise.resolve();
+    }
+    return invoke("get_static_data").then(function (D) {
+      (D.chips || []).forEach(function (c) { CHIPS[c.key] = c; });
+      CHIP_ORDER = D.chipOrder || [];
+      MODULES = D.modules || [];
+      MOD_CATS = D.moduleCats || ["全部"];
+      SELF_CHECK = D.selfCheck || { passed: 0, total: 0 };
+      buildModFilter();
+      renderModules("全部");
+      renderOverview();
+      renderReference();
+      genFlash(); genRead(); genJtag(); updateIdCmds();
+      analyzeAndRender([]);
+      ensureListeners();
+    }).catch(function (e) {
+      appendLog("E", "初始化失败：" + errMsg(e));
+    });
   }
+  initStatic();
 })();
 </script>
 </body>

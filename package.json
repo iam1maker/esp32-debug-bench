@@ -1,0 +1,15 @@
+{
+  "name": "esp32-debug-bench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ESP32 multi-series debug workbench (Tauri v2 desktop, Rust core)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icon": "tauri icon"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
