@@ -103,6 +103,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - **Chip `IMAGE_CHIP_ID`** from esptool `targets/esp32*.py` (esp32=0, c3=5, s3=9, c6=13).
 - **Pin / feature / strapping values** are Espressif documentation values (ESP-Prog pinout, built-in JTAG configuration guide, USB-Serial-JTAG peripheral docs), not measured locally.
 - **Partition table format** (32-byte entries, magic `0x50AA`) and the label terminator (`0x00` or `0xFF`) follow ESP-IDF `gen_esp32part.py`.
+- **ESP32-C6 chip reference** (HP RISC-V 160 MHz + LP RISC-V 20 MHz, 512 KB SRAM, 320 KB ROM, 30 GPIO on QFN40, Wi-Fi 6 / BT 5.3 / 802.15.4, TWAI, 12-bit ADC) cross-checked against the [ESP32-C6 datasheet](https://docs.espressif.com/projects/esp-hardware-design-guidelines/zh_CN/latest/esp32c6/esp-hardware-design-guidelines-zh_CN-master-esp32c6.pdf) and the [WeAct ESP32-C6-MINI pins/schematic](https://github.com/WeActStudio/WeActStudio.ESP32C6-MINI) / [Zephyr board docs](https://docs.zephyrproject.org/latest/boards/weact/esp32c6_mini/doc/index.html).
 
 ## Hardware validation
 

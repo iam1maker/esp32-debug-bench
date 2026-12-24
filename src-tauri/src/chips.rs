@@ -97,7 +97,7 @@ pub fn all() -> Vec<Chip> {
             key: "esp32c6",
             name: "ESP32-C6",
             image_id: 13,
-            arch: "RISC-V 单核",
+            arch: "RISC-V 单核 + LP 核",
             cpu: "160 MHz",
             psram: "无",
             wifi: "Wi-Fi 6 (2.4G)",
@@ -181,7 +181,7 @@ pub fn chip_from_image_id(id: u8) -> Option<ChipIdInfo> {
         13 => Some(ChipIdInfo {
             key: "esp32c6",
             name: "ESP32-C6",
-            arch: "RISC-V 单核",
+            arch: "RISC-V 单核 + LP 核",
             id: 13,
         }),
         _ => None,
